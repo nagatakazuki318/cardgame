@@ -150,13 +150,20 @@
     <div class="hint">1種類ずつ「枚数」「カード名」「画像のURL」を入れます。カード名と画像はどちらか片方だけでもOKです。<br>
       開始するとシャッフルして、シールド5枚（裏向き）と手札5枚を配ります。</div>
     <div id="deckTableWrap">
+      <h4 class="deck-sec">メインデッキ</h4>
       <table class="deck-table">
         <thead><tr><th>枚数</th><th>カード名</th><th>画像のURL</th><th></th></tr></thead>
         <tbody id="deckRows"></tbody>
       </table>
       <button id="btnAddRow">＋ 行を追加</button>
+      <h4 class="deck-sec">超次元ゾーン <span class="hint">（山札に混ぜず、最初から超次元ゾーンに表向きで置きます）</span></h4>
+      <table class="deck-table">
+        <thead><tr><th>枚数</th><th>カード名</th><th>画像のURL</th><th></th></tr></thead>
+        <tbody id="hyperRows"></tbody>
+      </table>
+      <button id="btnAddHyper">＋ 行を追加</button>
     </div>
-    <textarea id="deckText" class="hidden" placeholder="1行に「枚数 カード名 / / / 画像URL」、または表計算ソフトから「枚数・カード名・URL」の列をそのまま貼り付け"></textarea>
+    <textarea id="deckText" class="hidden" placeholder="1行に「枚数 カード名 / / / 画像URL」、または表計算ソフトから「枚数・カード名・URL」の列をそのまま貼り付け。「## 超次元ゾーン」の行から下は超次元のカードになります"></textarea>
     <div class="btns" style="justify-content:space-between; align-items:center; margin-top:6px">
       <span class="hint" id="deckCount" style="margin:0"></span>
       <button id="btnTextMode">テキストで貼り付け</button>

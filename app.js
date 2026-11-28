@@ -18,12 +18,13 @@ const CFG = window.CARDGAME_CONFIG;
 const $ = s => document.querySelector(s);
 
 // 盤面の座標はカードの中心。自分側の半分の中で x:0〜1（左→右）, y:0〜1（中央線→自分の手前）
-const DECK_POS = { x: 0.765, y: 0.52 };   // 超次元と墓地のあいだ
+const DECK_POS = { x: 0.745, y: 0.52 };   // シールドと墓地のあいだ
 const GUIDES = [
   { key: "battle", name: "バトルゾーン", r: [0.008, 0.015, 0.992, 0.33] },
-  { key: "shield", name: "シールド", r: [0.008, 0.345, 0.585, 0.665] },
-  { key: "hyper", name: "超次元", r: [0.595, 0.345, 0.705, 0.665] },
+  { key: "shield", name: "シールド", r: [0.008, 0.345, 0.66, 0.665] },
   { key: "grave", name: "墓地", r: [0.83, 0.345, 0.992, 0.665] },
+  // 超次元ゾーンは墓地のさらに右、盤面の外にはみ出して置く（相手の画面では左にはみ出す）
+  { key: "hyper", name: "超次元", r: [1.012, 0.345, 1.172, 0.665], outside: true },
   { key: "mana", name: "マナゾーン", r: [0.008, 0.68, 0.992, 0.99] },
 ];
 // この3つの枠に置いたカードは吸いついて自動で並ぶ
@@ -124,11 +125,24 @@ function rowsToText(rows) {
     return [r.n, name ? name + extra + (r.img ? (extra ? " / " : " / / / ") + r.img : "") : r.img].join(" ");
   }).join("\n");
 }
+// デッキのテキストを「メイン」と「超次元」に分ける（「## 超次元ゾーン」の行から下が超次元）
+const HYPER_MARK = "## 超次元ゾーン";
+function splitSections(text) {
+  const main = [], hyper = []; let cur = main;
+  for (const line of String(text || "").split("\n")) {
+    if (/^#+\s*超次元/.test(line.trim())) { cur = hyper; continue; }
+    cur.push(line);
+  }
+  return { main: main.join("\n"), hyper: hyper.join("\n") };
+}
 function startGame(text) {
-  const list = parseDeck(text);
+  const sec = splitSections(text);
+  const list = parseDeck(sec.main), hyperList = parseDeck(sec.hyper).slice(0, 20);
   if (!list.length) { alert("デッキが空です"); return; }
   try { localStorage.setItem("cardgame:deck", text); } catch (e) {}
   state = emptyState();
+  // 超次元のカードは山札に混ぜず、表向きで超次元ゾーンに置いておく
+  for (const c of hyperList) { const id = newId(); state.cards[id] = c; toTable(id, 0.97, 0.5, "hyper"); }
   for (const c of list) { const id = newId(); state.cards[id] = c; state.deck.push(id); }
   shuffle(state.deck);
   for (let i = 0; i < 5 && state.deck.length; i++) toTable(state.deck[0], 0.1, 0.52, "shield");
@@ -223,8 +237,8 @@ function place(el, x, y, half) {
   el.style.top = y * half.clientHeight + "px";
 }
 function guides(half, mirror, cards) {
-  for (const { key, name, r: [x0, y0, x1, y1] } of GUIDES) {
-    const g = document.createElement("div"); g.className = "guide"; g.dataset.key = key;
+  for (const { key, name, r: [x0, y0, x1, y1], outside } of GUIDES) {
+    const g = document.createElement("div"); g.className = "guide" + (outside ? " outside" : ""); g.dataset.key = key;
     const inZone = cards.filter(c => c.zone === key), n = inZone.length;
     if (key === "shield") {
       const stacks = new Set(inZone.map(c => c.slot || c.id)).size;   // 重ねたシールドは1つと数える
@@ -280,7 +294,8 @@ function render() {
   hidePreview();   // 描き直すとカードが入れ替わるので拡大表示は一度消す
   const table = $("#table");
   // 盤面はカード12枚分の幅・片側カード3.9枚分の高さ。カードの大きさは画面幅に合わせる（最大 84×118）
-  const cw = Math.round(clamp((document.documentElement.clientWidth - 32) / 12, 26, 84));
+  // 盤面12枚分 ＋ 左右にはみ出す超次元ゾーンの分（2枚ずつ）
+  const cw = Math.round(clamp((document.documentElement.clientWidth - 32) / 16, 22, 84));
   document.documentElement.style.setProperty("--cw", cw + "px");
   document.documentElement.style.setProperty("--cw-board", cw + "px");
   document.documentElement.style.setProperty("--ch", Math.round(cw * 1.4) + "px");
@@ -393,6 +408,8 @@ function dropTarget(x, y) {
   if (deck && inside(deck, x, y)) return "deck";
   if (inside($("#handTray"), x, y)) return "hand";
   if (inside($("#myHalf"), x, y)) return "table";
+  const hy = $('#myHalf .guide[data-key="hyper"]');
+  if (hy && inside(hy, x, y)) return "table";   // はみ出した超次元ゾーン
   return null;
 }
 // 指の下にあるシールド（ドラッグ中のカード以外）。そこに落とすと重ねる
@@ -481,7 +498,7 @@ const GRAVE_MOVES = {
   shield: id => toTable(id, 0.3, 0.5, "shield"),
   deckTop: id => toDeckTop(id),
   grave: id => toTable(id, 0.75, 0.5, "grave"),
-  hyper: id => toTable(id, 0.65, 0.5, "hyper"),
+  hyper: id => toTable(id, 0.97, 0.5, "hyper"),
 };
 document.querySelectorAll("#graveActions [data-to]").forEach(b => b.onclick = () => {
   const id = gravePick; if (!id) return;
@@ -720,38 +737,51 @@ addEventListener("resize", () => { if (handPrefs.floating) { placeHand(handPrefs
 applyHandPrefs();
 
 // ---------- 設定 / ルーム ----------
-// デッキ設定：「枚数・カード名・画像URL」の表で入力。テキストでまとめて貼り付けもできる
+// デッキ設定：「枚数・カード名・画像URL」の表で入力（メインデッキと超次元ゾーンの2つ）。テキストでまとめて貼り付けもできる
 const setupModal = $("#setupModal"), deckText = $("#deckText");
-let deckRows = [], textMode = false;
+let deckRows = { main: [], hyper: [] }, textMode = false;
+const TBODY = { main: "#deckRows", hyper: "#hyperRows" };
 function savedDeck() { try { return localStorage.getItem("cardgame:deck"); } catch (e) { return null; } }
+const countRows = rows => rows.reduce((a, r) => a + (r.name || r.img ? Math.max(0, r.n | 0) : 0), 0);
+function editorText() {
+  if (textMode) return deckText.value;
+  const hyper = rowsToText(deckRows.hyper);
+  return rowsToText(deckRows.main) + (hyper ? `\n${HYPER_MARK}\n${hyper}` : "");
+}
 function updateCount() {
-  const n = textMode ? parseDeck(deckText.value).length : deckRows.reduce((a, r) => a + (r.name || r.img ? Math.max(0, r.n | 0) : 0), 0);
-  $("#deckCount").textContent = `合計 ${n} 枚` + (n > 120 ? "（120枚までしか使えません）" : "");
+  const sec = splitSections(editorText()), n = parseDeck(sec.main).length, h = parseDeck(sec.hyper).length;
+  $("#deckCount").textContent = `メインデッキ ${n} 枚 ／ 超次元ゾーン ${h} 枚` + (n > 120 ? "（メインは120枚まで）" : "") + (h > 20 ? "（超次元は20枚まで）" : "");
 }
 function renderDeckRows() {
-  const body = $("#deckRows"); body.innerHTML = "";
-  deckRows.forEach((r, i) => {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td><input type="number" min="1" max="60" class="d-n"></td>
-      <td><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）"></td>
-      <td class="d-url-cell"><input type="text" class="d-img" placeholder="https://..."><img class="d-thumb" alt=""></td>
-      <td><button class="d-del" title="この行を消す">×</button></td>`;
-    const [n, name, img] = tr.querySelectorAll("input"), thumb = tr.querySelector(".d-thumb");
-    n.value = r.n; name.value = r.name; img.value = r.img;
-    const showThumb = () => { thumb.style.display = validImg(r.img) ? "" : "none"; if (validImg(r.img)) thumb.src = r.img; };
-    thumb.referrerPolicy = "no-referrer"; thumb.onerror = () => thumb.style.display = "none"; showThumb();
-    n.oninput = () => { r.n = clamp(parseInt(n.value) || 0, 0, 60); updateCount(); };
-    name.oninput = () => { r.name = name.value; updateCount(); };
-    img.oninput = () => { r.img = img.value.trim(); showThumb(); updateCount(); };
-    tr.querySelector(".d-del").onclick = () => { deckRows.splice(i, 1); renderDeckRows(); };
-    body.appendChild(tr);
-  });
+  for (const key of ["main", "hyper"]) {
+    const body = $(TBODY[key]); body.innerHTML = "";
+    deckRows[key].forEach((r, i) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td><input type="number" min="1" max="60" class="d-n"></td>
+        <td><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）"></td>
+        <td class="d-url-cell"><input type="text" class="d-img" placeholder="https://..."><img class="d-thumb" alt=""></td>
+        <td><button class="d-del" title="この行を消す">×</button></td>`;
+      const [n, name, img] = tr.querySelectorAll("input"), thumb = tr.querySelector(".d-thumb");
+      n.value = r.n; name.value = r.name; img.value = r.img;
+      const showThumb = () => { thumb.style.display = validImg(r.img) ? "" : "none"; if (validImg(r.img)) thumb.src = r.img; };
+      thumb.referrerPolicy = "no-referrer"; thumb.onerror = () => thumb.style.display = "none"; showThumb();
+      n.oninput = () => { r.n = clamp(parseInt(n.value) || 0, 0, 60); updateCount(); };
+      name.oninput = () => { r.name = name.value; updateCount(); };
+      img.oninput = () => { r.img = img.value.trim(); showThumb(); updateCount(); };
+      tr.querySelector(".d-del").onclick = () => { deckRows[key].splice(i, 1); renderDeckRows(); };
+      body.appendChild(tr);
+    });
+  }
   updateCount();
+}
+function loadEditor(text) {
+  const sec = splitSections(text);
+  deckRows = { main: parseRows(sec.main), hyper: parseRows(sec.hyper) };
+  if (!deckRows.main.length) deckRows.main.push({ n: 4, name: "", img: "" });
 }
 function setTextMode(on) {
   if (on === textMode) return;
-  if (on) deckText.value = rowsToText(deckRows);
-  else { deckRows = parseRows(deckText.value); if (!deckRows.length) deckRows.push({ n: 4, name: "", img: "" }); }
+  if (on) deckText.value = editorText(); else loadEditor(deckText.value);
   textMode = on;
   $("#deckTableWrap").classList.toggle("hidden", on); deckText.classList.toggle("hidden", !on);
   $("#btnTextMode").textContent = on ? "表で入力する" : "テキストで貼り付け";
@@ -760,16 +790,18 @@ function setTextMode(on) {
 $("#btnSetup").onclick = () => {
   textMode = false; $("#deckTableWrap").classList.remove("hidden"); deckText.classList.add("hidden");
   $("#btnTextMode").textContent = "テキストで貼り付け";
-  deckRows = parseRows(savedDeck() || SAMPLE_DECK);
+  loadEditor(savedDeck() || SAMPLE_DECK);
   renderDeckRows(); setupModal.classList.add("open");
 };
-$("#btnAddRow").onclick = () => { deckRows.push({ n: 4, name: "", img: "" }); renderDeckRows(); $("#deckRows tr:last-child .d-name")?.focus(); };
+for (const [btn, key] of [["#btnAddRow", "main"], ["#btnAddHyper", "hyper"]]) {
+  $(btn).onclick = () => { deckRows[key].push({ n: 1, name: "", img: "" }); renderDeckRows(); $(`${TBODY[key]} tr:last-child .d-name`)?.focus(); };
+}
 $("#btnTextMode").onclick = () => setTextMode(!textMode);
 deckText.addEventListener("input", updateCount);
 $("#btnCancelSetup").onclick = () => setupModal.classList.remove("open");
 $("#btnStart").onclick = () => {
-  const text = textMode ? deckText.value : rowsToText(deckRows);
-  if (!parseDeck(text).length) { alert("デッキが空です"); return; }
+  const text = editorText();
+  if (!parseDeck(splitSections(text).main).length) { alert("メインデッキが空です"); return; }
   setupModal.classList.remove("open"); startGame(text);
 };
 // ---------- スリーブ画像 ----------
