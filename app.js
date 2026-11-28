@@ -181,7 +181,7 @@ function publicBoard() {
     points: [...points],   // 選択している相手のカード
     rps,                   // じゃんけん { n: 回数, hand: "g"|"c"|"p"|null }
     // 山札を見ている最中なら枚数を伝える。「相手にも見せる」ときだけカードの中身も送る
-    peek: peek ? { n: peekList().length, cards: peek.reveal ? peekList().map(id => state.cards[id]) : null } : null,
+    peek: peek ? { n: peekList().length, from: peek.from || "top", cards: peek.reveal ? peekList().map(id => state.cards[id]) : null } : null,
     table: Object.entries(state.table).map(([id, t]) => {
       const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, slot: t.slot || null, tapped: t.tapped, faceUp: t.faceUp, side: t.side || 0, gr: !!state.cards[id].gr };   // gr: 裏面をGR用にする
       return t.faceUp ? { ...pub, ...state.cards[id] } : pub;   // 裏向きのカードは名前を送らない
@@ -415,7 +415,7 @@ function render() {
     const pk = opp.peek;
     $("#oppPeek").classList.toggle("hidden", !pk);
     if (pk) {
-      $("#oppPeekText").textContent = `${opp.name || "相手"}さんが山札の上から${pk.n}枚を見ています${pk.cards ? "（公開中）" : ""}`;
+      $("#oppPeekText").textContent = `${opp.name || "相手"}さんが山札の${pk.from === "bottom" ? "下" : "上"}から${pk.n}枚を見ています${pk.cards ? "（公開中）" : ""}`;
       const box = $("#oppPeekCards"); box.innerHTML = "";
       for (const c of pk.cards || []) box.appendChild(cardEl(c, true));
     }
@@ -749,7 +749,8 @@ function hideDeckMenu() { deckMenu.style.display = "none"; }
 document.addEventListener("pointerdown", e => { if (!deckMenu.contains(e.target)) hideDeckMenu(); }, true);
 const DECK_ACTIONS = {
   draw: () => update(() => toHand(state.deck[0])),
-  peek: () => openPeekCount(),
+  peek: () => openPeekCount("top"),
+  peekBottom: () => openPeekCount("bottom"),
   shuffle: () => { update(() => shuffle(state.deck)); toast("山札をシャッフルしました"); },
   mana: () => update(() => toTable(state.deck[0], 0.5, 0.83, "mana")),
   grave: () => update(() => toTable(state.deck[0], 0.9, 0.5, "grave")),
@@ -766,7 +767,10 @@ deckMenu.querySelectorAll("[data-deck]").forEach(b => b.onclick = () => {
 // 1) 枚数を決める → 2) 見る。並びはドラッグで自由に入れ替えられ、その順で山札の上／下へ戻せる
 let peek = null, peekPick = null;   // peek: { ids: 表示の順（左が上）, done: 行き先を決めたカード, reveal }
 function peekList() { return peek ? peek.ids.filter(id => !peek.done.includes(id) && state.deck.includes(id)) : []; }
-function openPeekCount() {
+let peekFrom = "top";   // 山札の上から見るか、下から見るか
+function openPeekCount(from) {
+  peekFrom = from;
+  $("#pcTitle").textContent = `山札の${from === "bottom" ? "下" : "上"}から何枚見ますか？`;
   const n = $("#pcN"); n.max = Math.min(20, state.deck.length); n.value = Math.min(+n.value || 3, n.max);
   $("#peekCountModal").classList.add("open"); n.focus(); n.select();
 }
@@ -776,12 +780,14 @@ $("#pcCancel").onclick = () => $("#peekCountModal").classList.remove("open");
 $("#pcOk").onclick = () => {
   const n = clamp(Math.floor(+$("#pcN").value || 1), 1, Math.min(20, state.deck.length));
   $("#peekCountModal").classList.remove("open");
-  openPeek(n);
+  openPeek(n, peekFrom);
 };
 $("#pcN").addEventListener("keydown", e => { if (e.key === "Enter") $("#pcOk").click(); });
-function openPeek(n) {
+function openPeek(n, from = "top") {
   if (!state.deck.length) { toast("山札がありません"); return; }
-  peek = { ids: state.deck.slice(0, n), done: [], reveal: false }; peekPick = null;
+  // 下から見るときも山札の並びのまま（左が上、右がいちばん下）
+  peek = { ids: from === "bottom" ? state.deck.slice(-n) : state.deck.slice(0, n), done: [], reveal: false, from }; peekPick = null;
+  $("#peekTitle").textContent = `山札の${from === "bottom" ? "下" : "上"}を見る`;
   $("#peekReveal").checked = false;
   $("#peekModal").classList.add("open"); save(); renderPeek();
 }
@@ -792,7 +798,7 @@ function renderPeek() {
   const list = peekList();
   if (peekPick && !list.includes(peekPick)) peekPick = null;
   $("#peekHint").textContent = list.length
-    ? `左が上です（${list.length}枚）。ドラッグで並べ替え、押すと行き先を選べます。`
+    ? `左が上${peek.from === "bottom" ? "、右が山札のいちばん下" : ""}です（${list.length}枚）。ドラッグで並べ替え、押すと行き先を選べます。`
     : "見ているカードはもうありません。";
   const box = $("#peekList"); box.innerHTML = "";
   for (const id of list) {

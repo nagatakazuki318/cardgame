@@ -134,6 +134,7 @@
 <div id="deckMenu" class="ctxmenu">
   <button data-deck="draw">1枚引く</button>
   <button data-deck="peek">上から何枚か見る…</button>
+  <button data-deck="peekBottom">下から何枚か見る…</button>
   <button data-deck="shuffle">シャッフル</button>
   <div class="sep"></div>
   <button data-deck="mana">上から1枚をマナへ</button>
@@ -144,7 +145,7 @@
 
 <div class="modal-bg" id="peekCountModal">
   <div class="modal" style="width:min(360px,100%)">
-    <h3>山札の上から何枚見ますか？</h3>
+    <h3 id="pcTitle">山札の上から何枚見ますか？</h3>
     <div class="btns" style="align-items:center; justify-content:center; margin:12px 0">
       <button id="pcMinus">−</button>
       <input type="number" id="pcN" min="1" max="20" value="3" style="width:70px; text-align:center; font-size:18px; background:#0f1a22; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px">
@@ -159,7 +160,7 @@
 
 <div class="modal-bg" id="peekModal">
   <div class="modal">
-    <h3>山札の上を見る</h3>
+    <h3 id="peekTitle">山札の上を見る</h3>
     <div class="btns" style="align-items:center">
       <span><input type="checkbox" id="peekReveal"> <span>相手にも見せる</span></span>
     </div>
