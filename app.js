@@ -70,8 +70,13 @@ function parseDeck(text) {
     let count = 1;
     const m = line.match(/^(\d+)\s*[x×]?\s+(.+)$/) || line.match(/^(.+?)\s*[x×]\s*(\d+)$/);
     if (m) { if (/^\d+$/.test(m[1])) { count = +m[1]; line = m[2]; } else { line = m[1]; count = +m[2]; } }
+    // 行末の画像URL（任意）を先に取り出す。URLの中にも「/」があるため
+    let img = "";
+    const u = line.match(/(?:^|\s|\/)\s*(https?:\/\/\S+)\s*$/);
+    if (u && u[1].length <= 500) { img = u[1]; line = line.slice(0, u.index + u[0].indexOf(u[1])).replace(/[\s\/]+$/, ""); }
     const [name, cost, civ] = line.split("/").map(s => s.trim());
-    for (let i = 0; i < Math.min(count, 60); i++) list.push({ name: name.slice(0, 40), cost: (cost || "").slice(0, 3), civ: civ || "" });
+    if (!name) continue;
+    for (let i = 0; i < Math.min(count, 60); i++) list.push({ name: name.slice(0, 40), cost: (cost || "").slice(0, 3), civ: civ || "", img });
   }
   return list.slice(0, 120);
 }
@@ -136,9 +141,26 @@ function cardEl(c, faceVisible) {
     el.innerHTML = `<div class="civ" style="background:${CIV[c.civ] || "#999"}"></div><div class="name"></div>${c.cost ? `<div class="cost"></div>` : ""}`;
     el.querySelector(".name").textContent = c.name;
     if (c.cost) el.querySelector(".cost").textContent = c.cost;
+    if (validImg(c.img)) {
+      const img = document.createElement("img");
+      img.src = c.img; img.alt = c.name; img.draggable = false; img.referrerPolicy = "no-referrer";
+      img.onerror = () => { img.remove(); el.classList.remove("has-img"); };   // 読めなければ文字表示に戻す
+      el.classList.add("has-img"); el.appendChild(img);
+      el.addEventListener("pointerenter", () => showPreview(c));
+      el.addEventListener("pointerleave", hidePreview);
+    }
   }
   return el;
 }
+const validImg = u => typeof u === "string" && /^https?:\/\/\S+$/.test(u) && u.length <= 500;
+// カードにマウスを乗せたとき、画像を大きく表示する
+function showPreview(c) {
+  if (draggingId) return;
+  const p = $("#preview"); p.innerHTML = "";
+  const img = document.createElement("img"); img.src = c.img; img.alt = c.name; img.referrerPolicy = "no-referrer";
+  p.appendChild(img); p.style.display = "block";
+}
+function hidePreview() { $("#preview").style.display = "none"; }
 function place(el, x, y, half) {
   el.style.left = x * half.clientWidth + "px";
   el.style.top = y * half.clientHeight + "px";
@@ -159,6 +181,7 @@ function pileEl(count, label) {
   return p;
 }
 function render() {
+  hidePreview();   // 描き直すとカードが入れ替わるので拡大表示は一度消す
   const table = $("#table");
   table.style.setProperty("--half-h", clamp(table.clientWidth * 0.42, 250, 400) + "px");
 
@@ -215,7 +238,7 @@ function bindDrag(el, kind, id) {
         ghost = kind === "deck" ? cardEl({}, false) : el.cloneNode(true);
         ghost.classList.add("dragging"); ghost.classList.remove("selected", "tapped");
         document.body.appendChild(ghost);
-        draggingId = dragId; hideToolbar();
+        draggingId = dragId; hideToolbar(); hidePreview();
         if (kind !== "deck") el.style.visibility = "hidden";
       }
       ghost.style.left = ev.clientX + "px"; ghost.style.top = ev.clientY + "px";
