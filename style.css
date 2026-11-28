@@ -167,3 +167,5 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 #pointMine { background: rgba(62,200,255,.15); border-left: 4px solid #3ec8ff; border-radius: 6px; padding: 4px 8px; }
 #pointMine button { padding: 2px 8px; margin-left: 6px; }
 #pointTheirs { background: rgba(255,90,79,.15); border-left: 4px solid #ff5a4f; border-radius: 6px; padding: 6px 8px; }
+/* 相手の山札と手札の裏面も向かい側から見た向き（上下逆）に。枚数の数字はそのまま読める */
+.pile.opp-pile .card, .card.upside-down { transform: rotate(180deg); }

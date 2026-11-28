@@ -347,7 +347,7 @@ function render() {
   const oh = $("#oppHalf"); oh.innerHTML = ""; guides(oh, true, opp?.table || []);
   const ohand = $("#oppHand"); ohand.innerHTML = "";
   if (opp) {
-    const od = pileEl(opp.deck, "相手の山札"); place(od, 1 - DECK_POS.x, 1 - DECK_POS.y, oh); oh.appendChild(od);
+    const od = pileEl(opp.deck, "相手の山札"); od.classList.add("opp-pile"); place(od, 1 - DECK_POS.x, 1 - DECK_POS.y, oh); oh.appendChild(od);
     const oppPos = layout(opp.table, oh);
     for (const t of opp.table) {
       const el = cardEl(t, t.faceUp); if (t.tapped) el.classList.add("tapped");
@@ -364,7 +364,7 @@ function render() {
         el.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.stopPropagation(); togglePoint(t.id); });
       }
     }
-    for (let i = 0; i < opp.hand; i++) ohand.appendChild(cardEl({}, false));
+    for (let i = 0; i < opp.hand; i++) { const c = cardEl({}, false); c.classList.add("upside-down"); ohand.appendChild(c); }
     $("#oppLabel").textContent = `${opp.name || "相手"}の手札（${opp.hand}枚）`;
     const pk = opp.peek;
     $("#oppPeek").classList.toggle("hidden", !pk);
@@ -481,7 +481,8 @@ function onClick(kind, id) {
     if (!state.deck.length) { toast("山札がありません"); return; }
     update(() => toHand(state.deck[0]));
   } else if (kind === "grave") {
-    gravePick = gravePick === id ? null : id; renderGrave();
+    if (gravePicks.has(id)) gravePicks.delete(id); else gravePicks.add(id);
+    renderGrave();
   } else if (kind === "table") {
     const zone = state.table[id]?.zone;
     if (PILES.includes(zone)) { openGrave("me", zone); return; }   // 墓地・超次元は押すと一覧を開く
@@ -522,30 +523,35 @@ $("#btnClearPoints").onclick = clearPoints;
 addEventListener("keydown", e => { if (e.key === "Escape") clearPoints(); });
 
 // ---------- 墓地の一覧 ----------
-let graveView = null, graveZone = "grave", gravePick = null;   // graveView: "me" | "opp"、graveZone: "grave" | "hyper"
-function openGrave(side, zone = "grave") { graveView = side; graveZone = zone; gravePick = null; $("#graveModal").classList.add("open"); renderGrave(); }
-function closeGrave() { graveView = null; gravePick = null; $("#graveModal").classList.remove("open"); }
-function renderGrave() {
-  const mine = graveView === "me";
-  // 上に乗っている（最後に置いた）カードから順に並べる
-  const list = mine
+let graveView = null, graveZone = "grave";   // graveView: "me" | "opp"、graveZone: "grave" | "hyper"
+const gravePicks = new Set();   // 一覧で選んでいるカード（何枚でも選べる）
+function openGrave(side, zone = "grave") { graveView = side; graveZone = zone; gravePicks.clear(); $("#graveModal").classList.add("open"); renderGrave(); }
+function closeGrave() { graveView = null; gravePicks.clear(); $("#graveModal").classList.remove("open"); }
+// 一覧に出ているカード（上に乗っている＝最後に置いたカードから順）
+function graveList() {
+  return graveView === "me"
     ? Object.entries(state.table).filter(([, t]) => t.zone === graveZone).sort((a, b) => b[1].z - a[1].z).map(([id, t]) => ({ id, ...state.cards[id], side: t.side, faceUp: true }))
     : (opp?.table || []).filter(t => t.zone === graveZone).sort((a, b) => b.z - a.z);
-  if (gravePick && !list.some(c => c.id === gravePick)) gravePick = null;
+}
+function renderGrave() {
+  const mine = graveView === "me", list = graveList();
+  for (const id of [...gravePicks]) if (!list.some(c => c.id === id)) gravePicks.delete(id);
   $("#graveTitle").textContent = `${mine ? "自分" : (opp?.name || "相手") + "さん"}の${PILE_NAME[graveZone]}（${list.length}枚）`;
   document.querySelectorAll("#graveActions [data-to]").forEach(b => b.classList.toggle("hidden", b.dataset.to === graveZone));
-  $("#graveHint").textContent = list.length ? (mine ? "左が一番上です。ドラッグで盤面・手札・山札へ動かせます（押すと移動先のボタンも出ます）。" : "左が一番上です。") : `${PILE_NAME[graveZone]}にカードはありません。`;
+  $("#graveHint").textContent = list.length ? (mine ? "左が一番上です。押すと選択（何枚でも）、ドラッグで盤面・手札・山札へ動かせます。" : "左が一番上です。") : `${PILE_NAME[graveZone]}にカードはありません。`;
+  $("#btnPickAll").classList.toggle("hidden", !mine || !list.length);
+  $("#btnPickAll").textContent = list.length && gravePicks.size === list.length ? "選択を外す" : "すべて選ぶ";
   const box = $("#graveList"); box.innerHTML = "";
   for (const c of list) {
     const el = cardEl(c, c.faceUp);
     if (mine) {
-      el.classList.add("mine"); el.dataset.id = c.id; if (c.id === gravePick) el.classList.add("selected");
-      bindDrag(el, "grave", c.id);   // 押すと行き先ボタン、ドラッグで盤面・手札・山札へ直接動かせる
+      el.classList.add("mine"); el.dataset.id = c.id; if (gravePicks.has(c.id)) el.classList.add("selected");
+      bindDrag(el, "grave", c.id);   // 押すと選択、ドラッグで盤面・手札・山札へ直接動かせる
     }
     box.appendChild(el);
   }
-  $("#graveActions").classList.toggle("hidden", !mine || !gravePick);
-  if (mine && gravePick) $("#gravePickName").textContent = `${cardName(gravePick)}を`;
+  $("#graveActions").classList.toggle("hidden", !mine || !gravePicks.size);
+  if (mine && gravePicks.size) $("#gravePickName").textContent = gravePicks.size === 1 ? `${cardName([...gravePicks][0])}を` : `${gravePicks.size}枚を`;
 }
 const GRAVE_MOVES = {
   hand: id => toHand(id),
@@ -558,9 +564,21 @@ const GRAVE_MOVES = {
   hyper: id => toTable(id, 0.97, 0.5, "hyper"),
 };
 document.querySelectorAll("#graveActions [data-to]").forEach(b => b.onclick = () => {
-  const id = gravePick; if (!id) return;
-  gravePick = null; update(() => GRAVE_MOVES[b.dataset.to](id));
+  // 一覧の並び（左＝上）のまま動かす。山札の上へは、左のカードが一番上になるよう逆から積む
+  const ids = graveList().map(c => c.id).filter(id => gravePicks.has(id)), to = b.dataset.to;
+  if (!ids.length) return;
+  gravePicks.clear();
+  update(() => {
+    if (to === "shuffleBottom") { shuffle(ids); ids.forEach(toDeckBottom); }   // 選んだカードを混ぜてから山札の下へ
+    else (to === "deckTop" ? ids.slice().reverse() : ids).forEach(GRAVE_MOVES[to]);
+  });
+  if (to === "shuffleBottom") toast(`${ids.length}枚をシャッフルして山札の下に置きました`);
 });
+$("#btnPickAll").onclick = () => {
+  const list = graveList();
+  if (gravePicks.size === list.length) gravePicks.clear(); else list.forEach(c => gravePicks.add(c.id));
+  renderGrave();
+};
 $("#btnCloseGrave").onclick = closeGrave;
 $("#graveModal").addEventListener("click", e => { if (e.target.id === "graveModal") closeGrave(); });
 addEventListener("keydown", e => { if (e.key === "Escape" && graveView) closeGrave(); });
