@@ -289,19 +289,8 @@ function layout(cards, half) {
   const cw = parseFloat(cs.getPropertyValue("--cw")) || 60, ch = parseFloat(cs.getPropertyValue("--ch")) || 84;
   const pos = {};
   // バトルゾーン（自由に置いたカード）は、シールド・マナ・墓地・枠の名前より後ろに描く
-  // 重ねたカード（bslot が同じ）は、上のカードほど少し上にずらして置く（下のカードの下側が見える）
-  const groups = new Map();
-  for (const c of cards.filter(c => !SNAP.includes(c.zone)).sort((a, b) => a.z - b.z)) {
-    const k = c.bslot || c.id;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(c);
-  }
-  let zi = 1;
-  for (const [k, members] of groups) {
-    const anchor = members.find(m => m.id === k) || members[0];
-    const rest = members.filter(m => m !== anchor);
-    [anchor, ...rest].forEach((c, j) => pos[c.id] = { x: anchor.x, y: anchor.y - (j * ch * 0.14) / H, zi: zi++ });
-  }
+  // バトルゾーンのカードはそれぞれ自分の位置に置く（重ねたカードも1枚ずつ独立。後から置いたものが上）
+  cards.filter(c => !SNAP.includes(c.zone)).sort((a, b) => a.z - b.z).forEach((c, i) => pos[c.id] = { x: c.x, y: c.y, zi: 1 + i });
   for (const key of SNAP) {
     const r = GUIDES.find(g => g.key === key).r;
     const list = cards.filter(c => c.zone === key).sort((a, b) => a.z - b.z);
@@ -519,12 +508,6 @@ function cardUnder(x, y, exceptId, zone) {
   return null;
 }
 const shieldUnder = (x, y, exceptId) => cardUnder(x, y, exceptId, "shield");
-// 重ねたカードの山（バトルゾーン）に入っているカードのID
-function battleStack(id) {
-  const t = state.table[id]; if (!t || t.zone) return [id];
-  const k = t.bslot || id;
-  return Object.entries(state.table).filter(([i, u]) => !u.zone && (u.bslot || i) === k).map(([i]) => i);
-}
 // 山札の上半分に落とすと山札の上へ、下半分なら山札の下へ
 function deckSide(y, sel = "#myDeck") { const r = $(sel).getBoundingClientRect(); return y > r.top + r.height / 2 ? "bottom" : "top"; }
 function highlightDrop(x, y) {
@@ -553,8 +536,12 @@ function drop(id, from, x, y) {
     else {
       const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height;
       const zone = zoneAt(nx, ny), base = zone === "shield" || !zone ? cardUnder(x, y, id, zone) : null;
-      const key = base ? (zone === "shield" ? state.table[base].slot : state.table[base].bslot) || base : null;
-      toTable(id, nx, ny, zone, key);
+      if (zone === "shield") toTable(id, nx, ny, zone, base ? state.table[base].slot || base : null);
+      else if (base) {
+        // バトルゾーンでカードの上に落としたら、そのカードの真上（少し上）にぴったり置く。置いたあとはそれぞれ別々に動く
+        const p = lastMyPos[base] || state.table[base], ch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ch")) || 84;
+        toTable(id, p.x, p.y - (ch * 0.14) / r.height, zone);
+      } else toTable(id, nx, ny, zone);
     }
     if (t !== "table" && selected === id) selected = null;
   });
@@ -1059,11 +1046,11 @@ handMenu.querySelectorAll("[data-hand]").forEach(b => b.onclick = () => {
   const to = b.dataset.hand;
   update(() => (to === "top" ? ids.slice().reverse() : ids).forEach({ top: toDeckTop, bottom: toDeckBottom, temp: toTemp }[to]));
 });
-// タップ／アンタップ。バトルゾーンで重ねたカードは山ごと
+// タップ／アンタップ（押したカードだけ。まとめて選んでいるときは選んでいるもの全部）
 function toggleTap(id) {
-  // 押したカードに合わせて、選んでいるもの全部（重ねた山は山ごと）を同じ向きにする
+  // 押したカードに合わせて、選んでいるもの全部を同じ向きにする
   const to = !state.table[id].tapped;
-  update(() => targets(id).flatMap(battleStack).forEach(i => state.table[i].tapped = to));
+  update(() => targets(id).forEach(i => state.table[i].tapped = to));
 }
 $("#tbTap").onclick = e => { e.stopPropagation(); if (selected) toggleTap(selected); };
 $("#tbFlip").onclick = e => {
