@@ -255,6 +255,7 @@ function render() {
   // 盤面はカード12枚分の幅・片側カード3.9枚分の高さ。カードの大きさは画面幅に合わせる（最大 84×118）
   const cw = Math.round(clamp((document.documentElement.clientWidth - 32) / 12, 26, 84));
   document.documentElement.style.setProperty("--cw", cw + "px");
+  document.documentElement.style.setProperty("--cw-board", cw + "px");
   document.documentElement.style.setProperty("--ch", Math.round(cw * 1.4) + "px");
   // スリーブ（裏面）画像：自分のカードは自分の画像、相手のカードは相手の画像
   setBack(document.body, mySleeve());
@@ -607,6 +608,51 @@ $("#tbTap").onclick = e => { e.stopPropagation(); if (selected) update(() => sta
 $("#tbFlip").onclick = e => { e.stopPropagation(); if (selected) update(() => state.table[selected].faceUp = !state.table[selected].faceUp); };
 document.addEventListener("pointerdown", e => { if (selected && !toolbar.contains(e.target)) { selected = null; render(); } });
 addEventListener("scroll", positionToolbar, { passive: true });
+
+// ---------- 手札の大きさ / 別ウィンドウ ----------
+const HAND_SIZES = { s: 0, m: 112, l: 150 };   // s は盤面と同じ大きさ
+let handPrefs = { size: "m", floating: false, x: null, y: null, w: null, h: null };
+try { Object.assign(handPrefs, JSON.parse(localStorage.getItem("cardgame:hand") || "{}")); } catch (e) {}
+function saveHandPrefs() { try { localStorage.setItem("cardgame:hand", JSON.stringify(handPrefs)); } catch (e) {} }
+function applyHandPrefs() {
+  const tray = $("#handTray"), px = HAND_SIZES[handPrefs.size];
+  tray.style.setProperty("--hand-cw", px ? px + "px" : "var(--cw-board)");
+  document.querySelectorAll("#handSize [data-size]").forEach(b => b.classList.toggle("on", b.dataset.size === handPrefs.size));
+  tray.classList.toggle("floating", handPrefs.floating);
+  $("#btnFloatHand").textContent = handPrefs.floating ? "下に戻す" : "別ウィンドウ";
+  if (handPrefs.floating) {
+    const w = handPrefs.w || Math.min(innerWidth - 32, 760), h = handPrefs.h || (px || 84) * 1.4 + 70;
+    Object.assign(tray.style, { width: w + "px", height: h + "px" });
+    const x = clamp(handPrefs.x ?? innerWidth - w - 16, 0, Math.max(0, innerWidth - 80));
+    const y = clamp(handPrefs.y ?? innerHeight - h - 16, 0, Math.max(0, innerHeight - 40));
+    Object.assign(tray.style, { left: x + "px", top: y + "px" });
+  } else {
+    for (const k of ["width", "height", "left", "top"]) tray.style[k] = "";
+  }
+}
+document.querySelectorAll("#handSize [data-size]").forEach(b => b.onclick = () => {
+  handPrefs.size = b.dataset.size; handPrefs.h = null; saveHandPrefs(); applyHandPrefs();
+});
+$("#btnFloatHand").onclick = () => { handPrefs.floating = !handPrefs.floating; saveHandPrefs(); applyHandPrefs(); };
+// タイトル部分をつかんでウィンドウを動かす
+$("#handHead").addEventListener("pointerdown", e => {
+  if (!handPrefs.floating || e.target.closest("button")) return;
+  e.preventDefault();
+  const tray = $("#handTray"), r = tray.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  const onMove = ev => {
+    handPrefs.x = clamp(ev.clientX - dx, 0, innerWidth - 80); handPrefs.y = clamp(ev.clientY - dy, 0, innerHeight - 40);
+    tray.style.left = handPrefs.x + "px"; tray.style.top = handPrefs.y + "px";
+  };
+  const onUp = () => { removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); saveHandPrefs(); };
+  addEventListener("pointermove", onMove); addEventListener("pointerup", onUp);
+});
+// 右下の角で大きさを変えたら覚えておく
+new ResizeObserver(() => {
+  if (!handPrefs.floating) return;
+  const tray = $("#handTray");
+  handPrefs.w = tray.offsetWidth; handPrefs.h = tray.offsetHeight; saveHandPrefs();
+}).observe($("#handTray"));
+applyHandPrefs();
 
 // ---------- 設定 / ルーム ----------
 const setupModal = $("#setupModal"), deckText = $("#deckText");

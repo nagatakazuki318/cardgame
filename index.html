@@ -33,7 +33,15 @@
   </div>
 
   <div class="tray" id="handTray">
-    <span class="tray-label">手札（自分だけに見えます）</span>
+    <div class="tray-head" id="handHead">
+      <span class="tray-label" id="handLabel">手札（自分だけに見えます）</span>
+      <span class="btns">
+        <span class="seg" id="handSize">
+          <button data-size="s">小</button><button data-size="m">中</button><button data-size="l">大</button>
+        </span>
+        <button id="btnFloatHand">別ウィンドウ</button>
+      </span>
+    </div>
     <div class="tray-cards" id="hand"></div>
   </div>
   <div class="hint">カードはドラッグで自由に動かせます。シールド・マナ・墓地の枠に置くと吸いついて並びます。シールドの上に落とすと重ねられます。バトルゾーンとマナのカードはクリックでタップ、右クリック（スマホは長押し）で「タップ」「裏返す」が出ます。山札はクリックで1枚引けます。右クリック（スマホは長押し）で山札のメニューが出ます。</div>
