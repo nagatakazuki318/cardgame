@@ -169,3 +169,18 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 #pointTheirs { background: rgba(255,90,79,.15); border-left: 4px solid #ff5a4f; border-radius: 6px; padding: 6px 8px; }
 /* 相手の山札と手札の裏面も向かい側から見た向き（上下逆）に。枚数の数字はそのまま読める */
 .pile.opp-pile .card, .card.upside-down { transform: rotate(180deg); }
+/* 一時置き場：大きく表示 */
+.half .card.big { width: calc(var(--cw) * 1.8); height: calc(var(--cw) * 1.8 * 1.4); font-size: clamp(9px, calc(var(--cw) * 0.22), 16px); }
+.guide[data-key="temp"] { background: #233a3a; border-color: #4f9a9a; }
+/* 自分だけ見ているカード（相手には裏向き） */
+.card.self-peek { outline: 3px dashed #8fb0e6; outline-offset: -4px; }
+.card.self-peek::before { content: "👁 自分だけ"; position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; background: rgba(27,56,112,.9);
+  color: #fff; font-size: 10px; text-align: center; padding: 1px 0; }
+/* じゃんけん */
+.rps-row { display: flex; align-items: center; justify-content: center; gap: 24px; margin: 10px 0; }
+.rps-hand { font-size: 56px; line-height: 1.2; min-width: 80px; }
+.rps-vs { font-weight: bold; color: var(--muted); }
+.rps-result { font-size: 18px; font-weight: bold; color: var(--accent); min-height: 26px; margin: 6px 0; }
+.rps-choices { justify-content: center; }
+.rps-choices button { font-size: 28px; padding: 8px 16px; line-height: 1.2; }
+.rps-choices button br + * { font-size: 12px; }

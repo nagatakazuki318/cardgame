@@ -10,6 +10,7 @@
 <header>
   <h1>🃏 カードゲーム盤面</h1>
   <button id="btnSetup">デッキ設定</button>
+  <button id="btnRps">じゃんけん</button>
   <button id="btnSleeve">スリーブ画像</button>
   <input type="file" id="sleeveFile" accept="image/*" hidden>
   <div class="room-info" id="roomInfo">
@@ -57,6 +58,7 @@
   <button id="tbFlip">裏返す</button>
   <button id="tbTop">山札の上へ</button>
   <button id="tbBottom">山札の下へ</button>
+  <button id="tbPeek">自分だけ見る</button>
 </div>
 <div id="handMenu" class="ctxmenu">
   <button data-hand="top">山札の上へ</button>
@@ -156,6 +158,25 @@
       <button data-rest="top">山札の上へ（この順）</button>
       <button data-rest="bottom">山札の下へ（この順）</button>
       <button data-rest="grave">墓地へ</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="rpsModal">
+  <div class="modal" style="width:min(420px,100%); text-align:center">
+    <h3>じゃんけん</h3>
+    <div class="rps-row">
+      <div><div class="hint">あなた</div><div class="rps-hand" id="rpsMine">？</div></div>
+      <div class="rps-vs">VS</div>
+      <div><div class="hint" id="rpsOppName">相手</div><div class="rps-hand" id="rpsOpp">？</div></div>
+    </div>
+    <div id="rpsResult" class="rps-result"></div>
+    <div class="btns rps-choices" id="rpsChoices">
+      <button data-rps="g">✊<br>グー</button><button data-rps="c">✌️<br>チョキ</button><button data-rps="p">✋<br>パー</button>
+    </div>
+    <div class="btns" style="justify-content:center; margin-top:10px">
+      <button id="rpsAgain" class="primary hidden">もう一回</button>
+      <button id="rpsClose">閉じる</button>
     </div>
   </div>
 </div>

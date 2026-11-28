@@ -25,10 +25,13 @@ const GUIDES = [
   { key: "grave", name: "墓地", r: [0.83, 0.345, 0.992, 0.665] },
   // 超次元ゾーンは墓地のさらに右、盤面の外にはみ出して置く（相手の画面では左にはみ出す）
   { key: "hyper", name: "超次元", r: [1.012, 0.345, 1.172, 0.665], outside: true },
+  // 一時置き場は左の余白（相手の画面では右）。置いたカードは大きく表示する
+  { key: "temp", name: "一時置き場", r: [-0.172, 0.015, -0.012, 0.99], outside: true },
   { key: "mana", name: "マナゾーン", r: [0.008, 0.68, 0.992, 0.99] },
 ];
 // この3つの枠に置いたカードは吸いついて自動で並ぶ
-const SNAP = ["shield", "mana", "grave", "hyper"];
+const SNAP = ["shield", "mana", "grave", "hyper", "temp"];
+const BIG = 1.8;   // 一時置き場のカードの大きさ（ふつうの何倍か）
 const PILES = ["grave", "hyper"];   // 1つの山に重ねて、押すと一覧が開くゾーン
 const PILE_NAME = { grave: "墓地", hyper: "超次元ゾーン" };
 function zoneAt(x, y) {
@@ -80,6 +83,7 @@ function toTable(id, x, y, zone = null, slot = null) {
     // シールドは「どの山に重なっているか」を slot で持つ（1枚だけなら自分のID）
     slot: zone === "shield" ? (slot || id) : null,
     side: was ? was.side || 0 : 0,   // 両面カードの向き（0=表面, 1=裏面）
+    peek: !faceUp && was ? !!was.peek : false,   // 裏向きのまま自分だけ見ている
   };
 }
 function toHand(id) { takeOut(id); state.hand.push(id); }
@@ -163,6 +167,7 @@ function publicBoard() {
   return {
     name: session.name, deck: state.deck.length, hand: state.hand.length, back: mySleeve() || null,
     points: [...points],   // 選択している相手のカード
+    rps,                   // じゃんけん { n: 回数, hand: "g"|"c"|"p"|null }
     // 山札を見ている最中なら枚数を伝える。「相手にも見せる」ときだけカードの中身も送る
     peek: peek ? { n: peekList().length, cards: peek.reveal ? peekList().map(id => state.cards[id]) : null } : null,
     table: Object.entries(state.table).map(([id, t]) => {
@@ -275,6 +280,13 @@ function layout(cards, half) {
     const list = cards.filter(c => c.zone === key).sort((a, b) => a.z - b.z);
     const cy = Math.max((r[1] + r[3]) / 2, r[3] - (ch / 2 + 6) / H);   // 枠の名前に重ならないよう下寄せ
     const left = r[0] * W + 10 + cw / 2, avail = (r[2] - r[0]) * W - 20 - cw;
+    if (key === "temp") {
+      // 大きいカードを上から順に並べる。入りきらなければ重ねる
+      const bh = cw * BIG * 1.4, top = r[1] * H + 22, zoneH = (r[3] - r[1]) * H - 30;
+      const step = list.length > 1 ? Math.min(bh + 8, (zoneH - bh) / (list.length - 1)) : 0;
+      list.forEach((c, i) => pos[c.id] = { x: (r[0] + r[2]) / 2, y: (top + bh / 2 + i * step) / H, zi: 2500 + i });
+      continue;
+    }
     if (key === "shield") {
       // 同じ slot のカードは1つの山として、少しずらして重ねる
       const stacks = [];
@@ -324,7 +336,9 @@ function render() {
   const deck = pileEl(state.deck.length, "山札"); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
   bindDrag(deck, "deck");
   for (const [id, t] of Object.entries(state.table)) {
-    const el = cardEl({ ...state.cards[id], side: t.side }, t.faceUp);
+    const el = cardEl({ ...state.cards[id], side: t.side }, t.faceUp || t.peek);
+    if (!t.faceUp && t.peek) el.classList.add("self-peek");   // 自分だけ見ている（相手には裏向き）
+    if (t.zone === "temp") el.classList.add("big");
     el.classList.add("mine"); if (t.tapped) el.classList.add("tapped"); if (id === selected) el.classList.add("selected");
     if (opp?.points?.includes(id)) el.classList.add("pointed-by-opp");   // 相手がこのカードを選択している
     if (t.zone === "mana") el.classList.add("mana");
@@ -353,7 +367,8 @@ function render() {
       const el = cardEl(t, t.faceUp); if (t.tapped) el.classList.add("tapped");
       // 相手のカードは向かい側から見た向き（上下逆）にする。
       // ただしマナは持ち主が逆さに置いているので、こちらからは正しい向きに見える
-      el.classList.add(t.zone === "mana" ? "opp-mana" : "opp-card");
+      // 一時置き場のカードは相手にも読めるよう、大きく正しい向きで出す
+      if (t.zone === "temp") el.classList.add("big"); else el.classList.add(t.zone === "mana" ? "opp-mana" : "opp-card");
       const p = oppPos[t.id];
       el.style.zIndex = p.zi; place(el, 1 - p.x, 1 - p.y, oh); oh.appendChild(el);
       if (PILES.includes(t.zone)) { el.style.cursor = "pointer"; el.addEventListener("click", () => openGrave("opp", t.zone)); }
@@ -378,6 +393,7 @@ function render() {
   }
   renderStatus();
   renderPointBar();
+  if (session.room) { checkRpsIncoming(); renderRps(); }
   positionToolbar();
   if (graveView) renderGrave();
 }
@@ -432,8 +448,8 @@ function dropTarget(x, y) {
   if (deck && inside(deck, x, y)) return "deck";
   if (inside($("#handTray"), x, y)) return "hand";
   if (inside($("#myHalf"), x, y)) return "table";
-  const hy = $('#myHalf .guide[data-key="hyper"]');
-  if (hy && inside(hy, x, y)) return "table";   // はみ出した超次元ゾーン
+  // 盤面の外にはみ出した枠（超次元・一時置き場）
+  for (const g of document.querySelectorAll("#myHalf .guide.outside")) if (inside(g, x, y)) return "table";
   return null;
 }
 // 指の下にあるシールド（ドラッグ中のカード以外）。そこに落とすと重ねる
@@ -521,6 +537,50 @@ function renderPointBar() {
 }
 $("#btnClearPoints").onclick = clearPoints;
 addEventListener("keydown", e => { if (e.key === "Escape") clearPoints(); });
+
+// ---------- じゃんけん ----------
+// それぞれが { n: 何回目, hand } を盤面と一緒に送る。同じ回で2人とも出したら結果を出す
+let rps = null, rpsClosedN = -1;
+const RPS = { g: "✊", c: "✌️", p: "✋" }, RPS_NAME = { g: "グー", c: "チョキ", p: "パー" };
+const BEATS = { g: "c", c: "p", p: "g" };
+function openRps(newRound) {
+  const o = opp?.rps;
+  const done = rps?.hand && o?.n === rps.n && o.hand;   // 前の回が終わっていれば次の回へ
+  if (o && (!rps || o.n > rps.n)) rps = { n: o.n, hand: null };     // 相手が先に始めた回に入る
+  else if (!rps) rps = { n: 0, hand: null };
+  else if (newRound || done) rps = { n: rps.n + 1, hand: null };
+  $("#rpsModal").classList.add("open"); schedulePublish(); renderRps();
+}
+function renderRps() {
+  if (!$("#rpsModal").classList.contains("open")) return;
+  const o = opp?.rps && rps && opp.rps.n === rps.n ? opp.rps : null;
+  const mine = rps?.hand, theirs = o?.hand;
+  $("#rpsOppName").textContent = opp?.name || "相手";
+  $("#rpsMine").textContent = mine ? RPS[mine] : "？";
+  // 相手の手は、自分も出すまで見せない
+  $("#rpsOpp").textContent = theirs && mine ? RPS[theirs] : theirs ? "✔" : "…";
+  $("#rpsChoices").classList.toggle("hidden", !!mine);
+  let result = "";
+  if (!mine) result = theirs ? "相手は出しました。あなたも選んでください" : "出す手を選んでください";
+  else if (!theirs) result = "相手を待っています…";
+  else if (mine === theirs) result = "あいこ！";
+  else result = BEATS[mine] === theirs ? "あなたの勝ち！" : "あなたの負け…";
+  $("#rpsResult").textContent = result;
+  const finished = mine && theirs;
+  $("#rpsAgain").classList.toggle("hidden", !finished);
+  $("#rpsAgain").textContent = finished && mine === theirs ? "あいこでもう一回" : "もう一回";
+}
+// 相手がじゃんけんを始めたら、こちらの画面にも自動で出す
+function checkRpsIncoming() {
+  const o = opp?.rps;
+  if (!o || !o.hand || o.n <= rpsClosedN) return;
+  if (!rps || o.n > rps.n) rps = { n: o.n, hand: null };
+  if (o.n === rps.n && !$("#rpsModal").classList.contains("open")) { $("#rpsModal").classList.add("open"); schedulePublish(); }
+}
+document.querySelectorAll("[data-rps]").forEach(b => b.onclick = () => { if (!rps || rps.hand) return; rps.hand = b.dataset.rps; schedulePublish(); renderRps(); });
+$("#btnRps").onclick = () => openRps(false);
+$("#rpsAgain").onclick = () => openRps(true);
+$("#rpsClose").onclick = () => { rpsClosedN = rps?.n ?? -1; $("#rpsModal").classList.remove("open"); };
 
 // ---------- 墓地の一覧 ----------
 let graveView = null, graveZone = "grave";   // graveView: "me" | "opp"、graveZone: "grave" | "hyper"
@@ -724,6 +784,8 @@ function positionToolbar() {
   if (!el) { hideToolbar(); return; }
   const t = state.table[selected];
   $("#tbTap").textContent = t.tapped ? "アンタップ" : "タップ";
+  $("#tbPeek").classList.toggle("hidden", t.faceUp);
+  $("#tbPeek").textContent = t.peek ? "見るのをやめる" : "自分だけ見る";
   $("#tbFlip").textContent = isTwoSided(state.cards[selected]) && t.faceUp ? (t.side ? "表面にする" : "裏面にする") : (t.faceUp ? "裏にする" : "表にする");
   toolbar.style.display = "flex";
   const r = el.getBoundingClientRect(), tr = toolbar.getBoundingClientRect();
@@ -731,6 +793,7 @@ function positionToolbar() {
   toolbar.style.top = (r.top - tr.height - 8 < 8 ? r.bottom + 8 : r.top - tr.height - 8) + "px";
 }
 function hideToolbar() { toolbar.style.display = "none"; }
+$("#tbPeek").onclick = e => { e.stopPropagation(); const t = selected && state.table[selected]; if (t) update(() => t.peek = !t.peek); };
 for (const [btn, fn] of [["#tbTop", toDeckTop], ["#tbBottom", toDeckBottom]]) {
   $(btn).onclick = e => { e.stopPropagation(); const id = selected; if (!id) return; selected = null; update(() => fn(id)); };
 }
@@ -755,7 +818,7 @@ $("#tbFlip").onclick = e => {
   e.stopPropagation(); if (!selected) return;
   const t = state.table[selected];
   // 両面カードは表面⇔裏面の画像を切り替える（スリーブの裏向きにはしない）
-  update(() => { if (isTwoSided(state.cards[selected]) && t.faceUp) t.side = t.side ? 0 : 1; else t.faceUp = !t.faceUp; });
+  update(() => { if (isTwoSided(state.cards[selected]) && t.faceUp) t.side = t.side ? 0 : 1; else { t.faceUp = !t.faceUp; t.peek = false; } });
 };
 document.addEventListener("pointerdown", e => { if (selected && !toolbar.contains(e.target)) { selected = null; render(); } });
 addEventListener("scroll", positionToolbar, { passive: true });
@@ -956,7 +1019,7 @@ function enter(room, seat, name) {
   session = { room, seat, name: name || (seat ? `プレイヤー${seat}` : "プレイヤー") };
   try { localStorage.setItem("cardgame:name", session.name); } catch (e) {}
   $("#lobbyModal").classList.remove("open");
-  for (const s of ["#roomInfo", "#oppTray", "#oppHalf"]) $(s).classList.toggle("hidden", !room);
+  for (const s of ["#roomInfo", "#oppTray", "#oppHalf", "#btnRps"]) $(s).classList.toggle("hidden", !room);
   if (room) {
     $("#roomLabel").textContent = `ルーム: ${room} / プレイヤー${seat}`;
     history.replaceState(null, "", `?room=${encodeURIComponent(room)}&seat=${seat}`);
@@ -973,7 +1036,7 @@ const validRoom = r => /^[A-Za-z0-9_-]{1,40}$/.test(r);
   $("#inName").value = name;
   $("#inRoom").value = room && validRoom(room) ? room : Math.random().toString(36).slice(2, 8);
   if (room && validRoom(room) && (seat === 1 || seat === 2) && name) return enter(room, seat, name);
-  for (const s of ["#roomInfo", "#oppTray", "#oppHalf"]) $(s).classList.add("hidden");
+  for (const s of ["#roomInfo", "#oppTray", "#oppHalf", "#btnRps"]) $(s).classList.add("hidden");
   $("#lobbyModal").classList.add("open");
   document.querySelectorAll("#lobbyModal [data-seat]").forEach(b => b.onclick = () => {
     const r = $("#inRoom").value.trim();
