@@ -319,13 +319,18 @@ addEventListener("resize", render);
 // ---------- ドラッグ / クリック ----------
 function bindDrag(el, kind, id) {
   if (kind === "deck") el.addEventListener("contextmenu", e => { e.preventDefault(); openDeckMenu(e.clientX, e.clientY); });
+  if (kind === "table") el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); openCardMenu(id); });
   el.addEventListener("pointerdown", e => {
-    if (e.button !== 0) return;
+    if (e.button !== 0) { e.stopPropagation(); return; }   // 右クリックは contextmenu で扱う（選択が外れて描き直されないように）
     e.preventDefault(); e.stopPropagation();
     const sx = e.clientX, sy = e.clientY;
     let ghost = null, longPressed = false;
-    // スマホ用：山札を長押しするとメニューを出す
-    const lp = kind === "deck" ? setTimeout(() => { if (!ghost) { longPressed = true; openDeckMenu(sx, sy); } }, 550) : null;
+    // スマホ用：長押しで右クリックと同じメニューを出す（山札は山札のメニュー、場のカードはタップ／裏返す）
+    const lp = kind === "deck" || kind === "table" ? setTimeout(() => {
+      if (ghost) return;
+      longPressed = true;
+      if (kind === "deck") openDeckMenu(sx, sy); else openCardMenu(id);
+    }, 550) : null;
     const dragId = kind === "deck" ? state.deck[0] : id;
     const onMove = ev => {
       if (!ghost) {
@@ -397,9 +402,17 @@ function onClick(kind, id) {
     if (!state.deck.length) { toast("山札がありません"); return; }
     update(() => toHand(state.deck[0]));
   } else if (kind === "table") {
-    if (state.table[id]?.zone === "grave") { openGrave("me"); return; }   // 墓地は押すと一覧を開く
-    selected = selected === id ? null : id; render();
+    const zone = state.table[id]?.zone;
+    if (zone === "grave") { openGrave("me"); return; }   // 墓地は押すと一覧を開く
+    // バトルゾーンとマナのカードはクリックでタップ／アンタップ
+    if (!zone || zone === "mana") { selected = null; update(() => state.table[id].tapped = !state.table[id].tapped); return; }
+    openCardMenu(id);   // シールドはクリックでメニュー
   }
+}
+// 場のカードの「タップ／裏返す」メニュー（右クリック・長押し）
+function openCardMenu(id) {
+  if (!state.table[id]) return;
+  selected = selected === id ? null : id; render();
 }
 
 // ---------- 墓地の一覧 ----------
