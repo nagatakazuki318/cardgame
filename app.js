@@ -349,7 +349,9 @@ function render() {
     const oppPos = layout(opp.table, oh);
     for (const t of opp.table) {
       const el = cardEl(t, t.faceUp); if (t.tapped) el.classList.add("tapped");
-      // 持ち主にとって逆さのマナは、向かいに座る相手からは正しい向きに見えるので回転しない
+      // 相手のカードは向かい側から見た向き（上下逆）にする。
+      // ただしマナは持ち主が逆さに置いているので、こちらからは正しい向きに見える
+      el.classList.add(t.zone === "mana" ? "opp-mana" : "opp-card");
       const p = oppPos[t.id];
       el.style.zIndex = p.zi; place(el, 1 - p.x, 1 - p.y, oh); oh.appendChild(el);
       if (PILES.includes(t.zone)) { el.style.cursor = "pointer"; el.addEventListener("click", () => openGrave("opp", t.zone)); }
@@ -751,6 +753,10 @@ function placeHand(x, y, w, h) {
 document.querySelectorAll("#handSize [data-size]").forEach(b => b.onclick = () => {
   handPrefs.size = b.dataset.size; saveHandPrefs(); applyHandPrefs();
 });
+$("#btnShuffleHand").onclick = () => {
+  if (state.hand.length < 2) return;
+  update(() => shuffle(state.hand)); toast("手札をシャッフルしました");
+};
 $("#btnFloatHand").onclick = () => { handPrefs.floating = !handPrefs.floating; saveHandPrefs(); applyHandPrefs(); };
 // つかんで動かす：タイトル部分なら移動、ふち・角なら大きさを変える
 function dragWindow(e, dir) {

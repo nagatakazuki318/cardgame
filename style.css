@@ -152,3 +152,8 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 .pile.drop-top::before { content: "▲ 山札の上へ"; top: 8%; }
 .pile.drop-bottom::before { content: "▼ 山札の下へ"; bottom: 8%; }
 #toolbar { flex-wrap: wrap; max-width: 320px; }
+/* 相手のカードは上下逆（タップは逆回り）。相手のマナは持ち主が逆さに置いているので正しい向き */
+.half .card.opp-card { transform: translate(-50%, -50%) rotate(180deg); }
+.half .card.opp-card.tapped { transform: translate(-50%, -50%) rotate(270deg); }
+.half .card.opp-mana.tapped { transform: translate(-50%, -50%) rotate(90deg); }
+#preview { width: min(360px, 42vw); }
