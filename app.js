@@ -526,6 +526,10 @@ function drop(id, from, x, y) {
 }
 function onClick(kind, id) {
   if (kind === "deck") {
+    // 山札はダブルクリックで1枚引く（1回押しただけでは引かない）
+    const now = Date.now(), dbl = now - (onClick.lastDeck || 0) < 400;
+    onClick.lastDeck = dbl ? 0 : now;
+    if (!dbl) return;
     if (!state.deck.length) { toast("山札がありません"); return; }
     update(() => toHand(state.deck[0]));
   } else if (kind === "gr") {
@@ -741,7 +745,7 @@ function openDeckMenu(x, y) {
 function hideDeckMenu() { deckMenu.style.display = "none"; }
 document.addEventListener("pointerdown", e => { if (!deckMenu.contains(e.target)) hideDeckMenu(); }, true);
 const DECK_ACTIONS = {
-  draw: () => onClick("deck"),
+  draw: () => update(() => toHand(state.deck[0])),
   peek: () => openPeekCount(),
   shuffle: () => { update(() => shuffle(state.deck)); toast("山札をシャッフルしました"); },
   mana: () => update(() => toTable(state.deck[0], 0.5, 0.83, "mana")),
