@@ -195,3 +195,5 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 .import-item { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .import-item img { width: 72px; border-radius: 4px; }
 .import-item input { width: 56px; background: #0f1a22; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px; text-align: center; }
+/* GRのカードは別の裏面（標準は白い裏面） */
+.card.back.gr-back { background: var(--back-gr, var(--back-default)); background-size: cover; background-position: center; }

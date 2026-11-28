@@ -15,6 +15,9 @@ const DECK_TEMPLATE = `# 1行に「枚数 画像のURL」を書きます（# で
 # 下はお試し用のカード（画像なし）です。消して書きかえてください
 ` + SAMPLE_DECK;
 const CFG = window.CARDGAME_CONFIG;
+// 裏面の標準画像（スリーブ画像を設定していないとき）。GRのカードは別の裏面
+if (CFG.defaultBack) document.documentElement.style.setProperty("--back-default", `url("${CFG.defaultBack}")`);
+if (CFG.defaultGrBack) document.documentElement.style.setProperty("--back-gr", `url("${CFG.defaultGrBack}")`);
 const $ = s => document.querySelector(s);
 
 // 盤面の座標はカードの中心。自分側の半分の中で x:0〜1（左→右）, y:0〜1（中央線→自分の手前）
@@ -163,7 +166,7 @@ function startGame(text) {
   for (const c of list) { const id = newId(); state.cards[id] = c; state.deck.push(id); }
   shuffle(state.deck);
   // GRのカードは山札とは別にシャッフルしてGRゾーンへ
-  for (const c of grList) { const id = newId(); state.cards[id] = c; state.gr.push(id); }
+  for (const c of grList) { const id = newId(); state.cards[id] = { ...c, gr: true }; state.gr.push(id); }
   shuffle(state.gr);
   for (let i = 0; i < 5 && state.deck.length; i++) toTable(state.deck[0], 0.1, 0.52, "shield");
   for (let i = 0; i < 5 && state.deck.length; i++) toHand(state.deck[0]);
@@ -180,7 +183,7 @@ function publicBoard() {
     // 山札を見ている最中なら枚数を伝える。「相手にも見せる」ときだけカードの中身も送る
     peek: peek ? { n: peekList().length, cards: peek.reveal ? peekList().map(id => state.cards[id]) : null } : null,
     table: Object.entries(state.table).map(([id, t]) => {
-      const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, slot: t.slot || null, tapped: t.tapped, faceUp: t.faceUp, side: t.side || 0 };
+      const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, slot: t.slot || null, tapped: t.tapped, faceUp: t.faceUp, side: t.side || 0, gr: !!state.cards[id].gr };   // gr: 裏面をGR用にする
       return t.faceUp ? { ...pub, ...state.cards[id] } : pub;   // 裏向きのカードは名前を送らない
     }),
   };
@@ -230,7 +233,7 @@ function renderStatus() {
 // ---------- 描画 ----------
 function cardEl(c, faceVisible) {
   const el = document.createElement("div");
-  el.className = "card" + (faceVisible ? "" : " back");
+  el.className = "card" + (faceVisible ? "" : " back" + (c.gr ? " gr-back" : ""));
   if (faceVisible) {
     el.innerHTML = `<div class="civ" style="background:${CIV[c.civ] || "#999"}"></div><div class="name"></div>${c.cost ? `<div class="cost"></div>` : ""}`;
     el.querySelector(".name").textContent = c.name || "（画像なし）";
@@ -318,9 +321,9 @@ function layout(cards, half) {
   }
   return pos;
 }
-function pileEl(count, label) {
+function pileEl(count, label, gr = false) {
   const p = document.createElement("div"); p.className = "pile";
-  const back = cardEl({}, false); if (!count) back.style.opacity = ".2"; p.appendChild(back);
+  const back = cardEl({ gr }, false); if (!count) back.style.opacity = ".2"; p.appendChild(back);
   const n = document.createElement("div"); n.className = "count"; n.textContent = count; p.appendChild(n);
   const l = document.createElement("div"); l.className = "pile-label"; l.textContent = label; p.appendChild(l);
   return p;
@@ -347,7 +350,7 @@ function render() {
   const deck = pileEl(state.deck.length, "山札"); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
   bindDrag(deck, "deck");
   if (myGrOn) {
-    const gr = pileEl(state.gr.length, "GR"); gr.id = "myGr"; place(gr, GR_POS.x, GR_POS.y, me); me.appendChild(gr);
+    const gr = pileEl(state.gr.length, "GR", true); gr.id = "myGr"; place(gr, GR_POS.x, GR_POS.y, me); me.appendChild(gr);
     bindDrag(gr, "gr");
   }
   for (const [id, t] of Object.entries(state.table)) {
@@ -380,7 +383,7 @@ function render() {
   const ohand = $("#oppHand"); ohand.innerHTML = "";
   if (opp) {
     const od = pileEl(opp.deck, "相手の山札"); od.classList.add("opp-pile"); place(od, 1 - DECK_POS.x, 1 - DECK_POS.y, oh); oh.appendChild(od);
-    if (opp.grOn) { const og = pileEl(opp.gr, "相手のGR"); og.classList.add("opp-pile"); place(og, 1 - GR_POS.x, 1 - GR_POS.y, oh); oh.appendChild(og); }
+    if (opp.grOn) { const og = pileEl(opp.gr, "相手のGR", true); og.classList.add("opp-pile"); place(og, 1 - GR_POS.x, 1 - GR_POS.y, oh); oh.appendChild(og); }
     const oppPos = layout(opp.table, oh);
     for (const t of opp.table) {
       const el = cardEl(t, t.faceUp); if (t.tapped) el.classList.add("tapped");
@@ -450,7 +453,7 @@ function bindDrag(el, kind, id) {
       if (!ghost) {
         if (longPressed || Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5 || !dragId) return;
         clearTimeout(lp);
-        ghost = kind === "deck" || kind === "gr" ? cardEl({}, false) : el.cloneNode(true);
+        ghost = kind === "deck" || kind === "gr" ? cardEl({ gr: kind === "gr" }, false) : el.cloneNode(true);
         ghost.classList.add("dragging"); ghost.classList.remove("selected", "tapped");
         document.body.appendChild(ghost);
         draggingId = dragId; hideToolbar(); hidePreview();
@@ -1106,15 +1109,37 @@ function detectCards(cv) {
   return sections;
 }
 function cropCard(cv, x0, y0, x1, y1) {
-  const w = x1 - x0 + 1, h = y1 - y0 + 1, scale = Math.min(1, 400 / w);
+  // 小さい画像は2倍まで、なめらかに拡大してから少しくっきりさせる（もとの画像が大きいほどきれい）
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, scale = Math.min(2, 420 / w);
   const c = document.createElement("canvas"); c.width = Math.round(w * scale); c.height = Math.round(h * scale);
-  c.getContext("2d").drawImage(cv, x0, y0, w, h, 0, 0, c.width, c.height);
+  const ctx = c.getContext("2d");
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(cv, x0, y0, w, h, 0, 0, c.width, c.height);
+  if (scale > 1.2) sharpen(c, 0.35);
   // 同じカードかどうか見分けるための小さな指紋（12×16 の明るさ）
   const f = document.createElement("canvas"); f.width = 12; f.height = 16;
   const fc = f.getContext("2d"); fc.drawImage(c, 0, 0, 12, 16);
   const fd = fc.getImageData(0, 0, 12, 16).data, fp = [];
   for (let i = 0; i < fd.length; i += 4) fp.push((fd[i] + fd[i + 1] + fd[i + 2]) / 3);
   return { canvas: c, fp };
+}
+// 軽いアンシャープマスク（ぼかした画像との差を足して輪郭を立たせる）
+function sharpen(c, amount) {
+  const ctx = c.getContext("2d"), W = c.width, H = c.height;
+  const src = ctx.getImageData(0, 0, W, H), out = ctx.createImageData(W, H), s = src.data, o = out.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    for (let k = 0; k < 3; k++) {
+      let sum = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const yy = y + dy, xx = x + dx; if (yy < 0 || xx < 0 || yy >= H || xx >= W) continue;
+        sum += s[(yy * W + xx) * 4 + k]; n++;
+      }
+      o[i + k] = Math.max(0, Math.min(255, s[i + k] + amount * (s[i + k] - sum / n) * 2));
+    }
+    o[i + 3] = 255;
+  }
+  ctx.putImageData(out, 0, 0);
 }
 const fpDiff = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
 async function importImage(file) {
@@ -1167,7 +1192,7 @@ function storage() {
   return storageClient.storage.from(CFG.imageBucket);
 }
 async function uploadCard(canvas) {
-  const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.9));
+  const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.95));
   const path = `cards/${new Date().toISOString().slice(0, 7)}/${newId()}${newId()}.jpg`;
   const { error } = await storage().upload(path, blob, { contentType: "image/jpeg", upsert: false });
   if (error) throw error;
