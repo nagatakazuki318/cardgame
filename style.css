@@ -93,3 +93,4 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 .ctxmenu .sep { height: 1px; background: var(--border); margin: 3px 0; }
 #peekList .card { cursor: grab; }
 #peekList .card.lifted { opacity: .3; }
+.card.stack-target { outline: 3px solid var(--accent); }

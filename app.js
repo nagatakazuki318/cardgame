@@ -10,6 +10,10 @@ const SAMPLE_DECK = `4 火炎のドラゴン兵 / 2 / 火
 4 マナ育ての精霊 / 2 / 自然
 4 光の守護者 / 3 / 光
 4 闇の暗殺者 / 4 / 闇`;
+const DECK_TEMPLATE = `# 1行に「枚数 画像のURL」を書きます（# で始まる行は無視されます）
+# 例: 4 https://example.com/card1.jpg
+# 下はお試し用のカード（画像なし）です。消して書きかえてください
+` + SAMPLE_DECK;
 const CFG = window.CARDGAME_CONFIG;
 const $ = s => document.querySelector(s);
 
@@ -48,6 +52,7 @@ function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.fl
 function newId() { return "c" + Math.random().toString(36).slice(2, 10); }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.tm); toast.tm = setTimeout(() => t.style.display = "none", 2200); }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const cardName = id => state.cards[id]?.name ? `「${state.cards[id].name}」` : "このカード";
 
 // ---------- カードの移動 ----------
 function takeOut(id) {
@@ -56,7 +61,7 @@ function takeOut(id) {
   const was = state.table[id]; delete state.table[id];
   return was;
 }
-function toTable(id, x, y, zone = null) {
+function toTable(id, x, y, zone = null, slot = null) {
   const fromDeck = state.deck.includes(id);
   const was = takeOut(id);
   // 山札から出したカードは裏向き、手札から出したカードは表向き。
@@ -68,6 +73,8 @@ function toTable(id, x, y, zone = null) {
     x: clamp(x, 0.03, 0.97), y: clamp(y, 0.04, 0.96), z: ++state.zTop, zone,
     tapped: was && zone !== "grave" && zone !== "shield" ? was.tapped : false,
     faceUp,
+    // シールドは「どの山に重なっているか」を slot で持つ（1枚だけなら自分のID）
+    slot: zone === "shield" ? (slot || id) : null,
   };
 }
 function toHand(id) { takeOut(id); state.hand.push(id); }
@@ -85,8 +92,8 @@ function parseDeck(text) {
     let img = "";
     const u = line.match(/(?:^|\s|\/)\s*(https?:\/\/\S+)\s*$/);
     if (u && u[1].length <= 500) { img = u[1]; line = line.slice(0, u.index + u[0].indexOf(u[1])).replace(/[\s\/]+$/, ""); }
-    const [name, cost, civ] = line.split("/").map(s => s.trim());
-    if (!name) continue;
+    const [name = "", cost, civ] = line.split("/").map(s => s.trim());
+    if (!name && !img) continue;   // 「枚数 画像URL」だけでもOK
     for (let i = 0; i < Math.min(count, 60); i++) list.push({ name: name.slice(0, 40), cost: (cost || "").slice(0, 3), civ: civ || "", img });
   }
   return list.slice(0, 120);
@@ -110,7 +117,7 @@ function publicBoard() {
     // 山札を見ている最中なら枚数を伝える。「相手にも見せる」ときだけカードの中身も送る
     peek: peek ? { n: peekList().length, cards: peek.reveal ? peekList().map(id => state.cards[id]) : null } : null,
     table: Object.entries(state.table).map(([id, t]) => {
-      const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, tapped: t.tapped, faceUp: t.faceUp };
+      const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, slot: t.slot || null, tapped: t.tapped, faceUp: t.faceUp };
       return t.faceUp ? { ...pub, ...state.cards[id] } : pub;   // 裏向きのカードは名前を送らない
     }),
   };
@@ -163,11 +170,11 @@ function cardEl(c, faceVisible) {
   el.className = "card" + (faceVisible ? "" : " back");
   if (faceVisible) {
     el.innerHTML = `<div class="civ" style="background:${CIV[c.civ] || "#999"}"></div><div class="name"></div>${c.cost ? `<div class="cost"></div>` : ""}`;
-    el.querySelector(".name").textContent = c.name;
+    el.querySelector(".name").textContent = c.name || "（画像なし）";
     if (c.cost) el.querySelector(".cost").textContent = c.cost;
     if (validImg(c.img)) {
       const img = document.createElement("img");
-      img.src = c.img; img.alt = c.name; img.draggable = false; img.referrerPolicy = "no-referrer";
+      img.src = c.img; img.alt = c.name || "カード"; img.draggable = false; img.referrerPolicy = "no-referrer";
       img.onerror = () => { img.remove(); el.classList.remove("has-img"); };   // 読めなければ文字表示に戻す
       el.classList.add("has-img"); el.appendChild(img);
       el.addEventListener("pointerenter", () => showPreview(c));
@@ -192,8 +199,11 @@ function place(el, x, y, half) {
 function guides(half, mirror, cards) {
   for (const { key, name, r: [x0, y0, x1, y1] } of GUIDES) {
     const g = document.createElement("div"); g.className = "guide"; g.dataset.key = key;
-    const n = cards.filter(c => c.zone === key).length;
-    g.textContent = SNAP.includes(key) ? `${name}（${n}枚）` : name;
+    const inZone = cards.filter(c => c.zone === key), n = inZone.length;
+    if (key === "shield") {
+      const stacks = new Set(inZone.map(c => c.slot || c.id)).size;   // 重ねたシールドは1つと数える
+      g.textContent = stacks === n ? `${name}（${n}つ）` : `${name}（${stacks}つ・${n}枚）`;
+    } else g.textContent = SNAP.includes(key) ? `${name}（${n}枚）` : name;
     const [a, b, c, d] = mirror ? [1 - x1, 1 - y1, 1 - x0, 1 - y0] : [x0, y0, x1, y1];
     Object.assign(g.style, { left: a * 100 + "%", top: b * 100 + "%", width: (c - a) * 100 + "%", height: (d - b) * 100 + "%" });
     half.appendChild(g);
@@ -211,6 +221,17 @@ function layout(cards, half) {
     const list = cards.filter(c => c.zone === key).sort((a, b) => a.z - b.z);
     const cy = Math.max((r[1] + r[3]) / 2, r[3] - (ch / 2 + 6) / H);   // 枠の名前に重ならないよう下寄せ
     const left = r[0] * W + 10 + cw / 2, avail = (r[2] - r[0]) * W - 20 - cw;
+    if (key === "shield") {
+      // 同じ slot のカードは1つの山として、少しずらして重ねる
+      const stacks = [];
+      for (const c of list) { const k = c.slot || c.id; let s = stacks.find(s => s.k === k); if (!s) stacks.push(s = { k, cards: [] }); s.cards.push(c); }
+      const extra = (Math.max(...stacks.map(s => s.cards.length)) - 1) * cw * 0.18;   // 重ねてずらした分も空ける
+      const step = stacks.length > 1 ? Math.min(cw + 16 + extra, (avail - extra) / (stacks.length - 1)) : 0;
+      stacks.forEach((s, i) => s.cards.forEach((c, j) => {
+        pos[c.id] = { x: (left + i * step + j * cw * 0.18) / W, y: cy - (j * ch * 0.06) / H, zi: 10 + i * 10 + j };
+      }));
+      continue;
+    }
     const want = key === "shield" ? cw + 12 : cw * 0.5;   // マナは半分重ねる
     const step = list.length > 1 ? Math.min(want, avail / (list.length - 1)) : 0;
     list.forEach((c, i) => {
@@ -338,6 +359,14 @@ function dropTarget(x, y) {
   if (inside($("#myHalf"), x, y)) return "table";
   return null;
 }
+// 指の下にあるシールド（ドラッグ中のカード以外）。そこに落とすと重ねる
+function shieldUnder(x, y, exceptId) {
+  for (const el of document.elementsFromPoint(x, y)) {
+    const id = el.closest?.("#myHalf .card")?.dataset.id;
+    if (id && id !== exceptId && state.table[id]?.zone === "shield") return id;
+  }
+  return null;
+}
 function highlightDrop(x, y) {
   const t = dropTarget(x, y);
   $("#handTray").classList.toggle("drop", t === "hand");
@@ -345,6 +374,9 @@ function highlightDrop(x, y) {
   let zone = null;
   if (t === "table") { const r = $("#myHalf").getBoundingClientRect(); zone = zoneAt((x - r.left) / r.width, (y - r.top) / r.height); }
   document.querySelectorAll("#myHalf .guide").forEach(g => g.classList.toggle("hot", g.dataset.key === zone));
+  const base = zone === "shield" ? shieldUnder(x, y, draggingId) : null;
+  document.querySelectorAll("#myHalf .card.stack-target").forEach(c => c.classList.remove("stack-target"));
+  if (base) document.querySelector(`#myHalf .card[data-id="${base}"]`)?.classList.add("stack-target");
 }
 function drop(id, from, x, y) {
   const t = dropTarget(x, y);
@@ -354,7 +386,8 @@ function drop(id, from, x, y) {
     else if (t === "hand") toHand(id);
     else {
       const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height;
-      toTable(id, nx, ny, zoneAt(nx, ny));
+      const zone = zoneAt(nx, ny), base = zone === "shield" ? shieldUnder(x, y, id) : null;
+      toTable(id, nx, ny, zone, base ? (state.table[base].slot || base) : null);
     }
     if (t !== "table" && selected === id) selected = null;
   });
@@ -392,7 +425,7 @@ function renderGrave() {
     box.appendChild(el);
   }
   $("#graveActions").classList.toggle("hidden", !mine || !gravePick);
-  if (mine && gravePick) $("#gravePickName").textContent = `「${state.cards[gravePick].name}」を`;
+  if (mine && gravePick) $("#gravePickName").textContent = `${cardName(gravePick)}を`;
 }
 const GRAVE_MOVES = {
   hand: id => toHand(id),
@@ -475,7 +508,7 @@ function renderPeek() {
     box.appendChild(el);
   }
   $("#peekActions").classList.toggle("hidden", !peekPick);
-  if (peekPick) $("#peekPickName").textContent = `「${state.cards[peekPick].name}」を`;
+  if (peekPick) $("#peekPickName").textContent = `${cardName(peekPick)}を`;
 }
 // 一覧の中でのドラッグ並べ替え（指で動かしている位置に一番近いカードの前後に差し込む）
 function bindPeekCard(el, id) {
@@ -566,7 +599,7 @@ addEventListener("scroll", positionToolbar, { passive: true });
 const setupModal = $("#setupModal"), deckText = $("#deckText");
 function savedDeck() { try { return localStorage.getItem("cardgame:deck"); } catch (e) { return null; } }
 function updateCount() { $("#deckCount").textContent = `合計 ${parseDeck(deckText.value).length} 枚`; }
-$("#btnSetup").onclick = () => { deckText.value = savedDeck() || SAMPLE_DECK; updateCount(); setupModal.classList.add("open"); };
+$("#btnSetup").onclick = () => { deckText.value = savedDeck() || DECK_TEMPLATE; updateCount(); setupModal.classList.add("open"); };
 deckText.addEventListener("input", updateCount);
 $("#btnCancelSetup").onclick = () => setupModal.classList.remove("open");
 $("#btnStart").onclick = () => { setupModal.classList.remove("open"); startGame(deckText.value); };

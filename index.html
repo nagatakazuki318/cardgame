@@ -36,7 +36,7 @@
     <span class="tray-label">手札（自分だけに見えます）</span>
     <div class="tray-cards" id="hand"></div>
   </div>
-  <div class="hint">カードはドラッグで自由に動かせます。シールド・マナ・墓地の枠に置くと吸いついて並びます。場のカードをクリックすると「タップ」「裏返す」が出ます。山札はクリックで1枚引けます。右クリック（スマホは長押し）で山札のメニューが出ます。</div>
+  <div class="hint">カードはドラッグで自由に動かせます。シールド・マナ・墓地の枠に置くと吸いついて並びます。シールドの上に落とすと重ねられます。場のカードをクリックすると「タップ」「裏返す」が出ます。山札はクリックで1枚引けます。右クリック（スマホは長押し）で山札のメニューが出ます。</div>
 </div>
 
 <div id="toolbar">
@@ -137,8 +137,7 @@
 <div class="modal-bg" id="setupModal">
   <div class="modal">
     <h3>デッキ設定</h3>
-    <div class="hint">1行に「枚数 カード名」を書きます。「カード名 / コスト / 文明 / 画像URL」でコストと文明（火・水・自然・光・闇）と画像も書けます（どれも省略可）。<br>
-      例: <code>4 ボルカニック・ドラゴン / 5 / 火 / https://example.com/card.jpg</code><br>
+    <div class="hint">1行に「枚数 画像のURL」を書きます。例: <code>4 https://example.com/card1.jpg</code><br>
       開始するとシャッフルして、シールド5枚（裏向き）と手札5枚を配ります。</div>
     <textarea id="deckText"></textarea>
     <div class="hint" id="deckCount"></div>
