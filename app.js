@@ -1067,6 +1067,135 @@ $("#btnStart").onclick = () => {
   if (!parseDeck(splitSections(text).main).length) { alert("メインデッキが空です"); return; }
   setupModal.classList.remove("open"); startGame(text);
 };
+// ---------- 画像からデッキを読み込む ----------
+// デッキの画像（カードが格子状に並んだもの）から、カードを1枚ずつ切り出す。
+// カードのあいだは白い（明るい）すき間なので、「ほぼ全部が明るい行・列」で区切る
+const IMPORT_ZONES = { main: "メインデッキ", hyper: "超次元ゾーン", gr: "GRゾーン", skip: "取り込まない" };
+let importData = null;   // [{ zone, groups: [{ blob, thumb, n, fp }] }]
+function runs(vals, thr, minLen) {
+  const out = []; let s = -1;
+  for (let i = 0; i <= vals.length; i++) {
+    const v = i < vals.length ? vals[i] : 1;
+    if (v < thr) { if (s < 0) s = i; } else if (s >= 0) { if (i - s > minLen) out.push([s, i - 1]); s = -1; }
+  }
+  return out;
+}
+function detectCards(cv) {
+  const W = cv.width, H = cv.height, d = cv.getContext("2d").getImageData(0, 0, W, H).data;
+  const light = (x, y) => { const i = (y * W + x) * 4; return Math.min(d[i], d[i + 1], d[i + 2]) >= 190; };
+  const rowL = [];
+  for (let y = 0; y < H; y++) { let n = 0, c = 0; for (let x = 0; x < W; x += 2) { c++; if (light(x, y)) n++; } rowL.push(n / c); }
+  const rows = [];
+  for (const [y0, y1] of runs(rowL, 0.98, H * 0.03)) {
+    const h = y1 - y0 + 1, colL = [];
+    for (let x = 0; x < W; x++) { let n = 0, c = 0; for (let y = y0; y <= y1; y += 2) { c++; if (light(x, y)) n++; } colL.push(n / c); }
+    const cards = runs(colL, 0.9, W * 0.02).filter(([x0, x1]) => { const r = h / (x1 - x0 + 1); return r > 1.2 && r < 1.6; });
+    if (cards.length) rows.push({ y0, y1, cards });
+  }
+  // 行と行のすき間が大きい（見出しなどがある）ところで、別の段（ゾーン）に分ける
+  const sections = [];
+  rows.forEach((r, i) => {
+    const prev = rows[i - 1];
+    if (!prev || r.y0 - prev.y1 > (r.y1 - r.y0) * 0.35) sections.push([]);
+    sections[sections.length - 1].push(r);
+  });
+  return sections;
+}
+function cropCard(cv, x0, y0, x1, y1) {
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, scale = Math.min(1, 400 / w);
+  const c = document.createElement("canvas"); c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+  c.getContext("2d").drawImage(cv, x0, y0, w, h, 0, 0, c.width, c.height);
+  // 同じカードかどうか見分けるための小さな指紋（12×16 の明るさ）
+  const f = document.createElement("canvas"); f.width = 12; f.height = 16;
+  const fc = f.getContext("2d"); fc.drawImage(c, 0, 0, 12, 16);
+  const fd = fc.getImageData(0, 0, 12, 16).data, fp = [];
+  for (let i = 0; i < fd.length; i += 4) fp.push((fd[i] + fd[i + 1] + fd[i + 2]) / 3);
+  return { canvas: c, fp };
+}
+const fpDiff = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+async function importImage(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file); } catch (e) { alert("画像を読み込めませんでした"); return; }
+  const scale = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement("canvas"); cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+  cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+  const sections = detectCards(cv);
+  if (!sections.length) { alert("カードが見つかりませんでした。カードが白い背景の上に格子状に並んだ画像を選んでください。"); return; }
+  const zones = ["main", "hyper", "gr"];
+  importData = sections.map((rows, si) => {
+    const groups = [];
+    for (const r of rows) for (const [x0, x1] of r.cards) {
+      const { canvas, fp } = cropCard(cv, x0 + 1, r.y0 + 1, x1 - 1, r.y1 - 1);
+      const g = groups.find(g => fpDiff(g.fp, fp) < 30);   // 同じカード同士は 25 以下、別のカードは 40 前後以上
+      if (g) g.n++; else groups.push({ canvas, fp, n: 1, thumb: canvas.toDataURL("image/jpeg", 0.8) });
+    }
+    return { zone: zones[si] || "skip", groups };
+  });
+  renderImport(); $("#importModal").classList.add("open");
+}
+function renderImport() {
+  const total = importData.reduce((a, s) => a + s.groups.reduce((b, g) => b + g.n, 0), 0);
+  $("#importHint").textContent = `${importData.length}つの段から、カードを${total}枚見つけました。段ごとに入れる場所を選んで、枚数がちがうところは直してください。`;
+  const box = $("#importSections"); box.innerHTML = "";
+  importData.forEach((sec, si) => {
+    const wrap = document.createElement("div"); wrap.className = "import-sec";
+    const head = document.createElement("div"); head.className = "btns"; head.style.alignItems = "center";
+    const n = sec.groups.reduce((a, g) => a + g.n, 0);
+    head.innerHTML = `<b>${si + 1}段目</b><span class="hint" style="margin:0">（${n}枚・${sec.groups.length}種類）</span>`;
+    const sel = document.createElement("select");
+    for (const [k, v] of Object.entries(IMPORT_ZONES)) { const o = document.createElement("option"); o.value = k; o.textContent = v; sel.appendChild(o); }
+    sel.value = sec.zone; sel.onchange = () => { sec.zone = sel.value; };
+    head.appendChild(sel); wrap.appendChild(head);
+    const grid = document.createElement("div"); grid.className = "import-grid";
+    sec.groups.forEach(g => {
+      const item = document.createElement("div"); item.className = "import-item";
+      const img = document.createElement("img"); img.src = g.thumb; img.alt = "";
+      const num = document.createElement("input"); num.type = "number"; num.min = 0; num.max = 60; num.value = g.n;
+      num.oninput = () => { g.n = clamp(parseInt(num.value) || 0, 0, 60); };
+      item.append(img, num); grid.appendChild(item);
+    });
+    wrap.appendChild(grid); box.appendChild(wrap);
+  });
+}
+let storageClient = null;
+function storage() {
+  if (!storageClient) storageClient = sb || window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false } });
+  return storageClient.storage.from(CFG.imageBucket);
+}
+async function uploadCard(canvas) {
+  const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.9));
+  const path = `cards/${new Date().toISOString().slice(0, 7)}/${newId()}${newId()}.jpg`;
+  const { error } = await storage().upload(path, blob, { contentType: "image/jpeg", upsert: false });
+  if (error) throw error;
+  return storage().getPublicUrl(path).data.publicUrl;
+}
+$("#btnImport").onclick = () => $("#importFile").click();
+$("#importFile").onchange = () => { const f = $("#importFile").files[0]; $("#importFile").value = ""; if (f) importImage(f); };
+$("#importCancel").onclick = () => { importData = null; $("#importModal").classList.remove("open"); };
+$("#importOk").onclick = async () => {
+  if (!importData) return;
+  const btn = $("#importOk"); btn.disabled = true;
+  const todo = importData.flatMap(s => s.zone === "skip" ? [] : s.groups.filter(g => g.n > 0).map(g => ({ s, g })));
+  try {
+    const rows = { main: [], hyper: [], gr: [] };
+    let done = 0;
+    for (const { s, g } of todo) {
+      btn.textContent = `アップロード中 ${++done}/${todo.length}`;
+      rows[s.zone].push({ n: g.n, name: "", img: await uploadCard(g.canvas), img2: "" });
+    }
+    if (textMode) setTextMode(false);
+    for (const k of ["main", "hyper", "gr"]) {
+      if (!rows[k].length) continue;
+      deckRows[k] = $("#importReplace").checked ? rows[k] : deckRows[k].filter(r => r.name || r.img).concat(rows[k]);
+    }
+    renderDeckRows();
+    importData = null; $("#importModal").classList.remove("open");
+    toast("デッキに取り込みました。内容を確かめて「ゲーム開始」を押してください");
+  } catch (e) {
+    console.error(e); alert("画像のアップロードに失敗しました: " + (e.message || e));
+  } finally { btn.disabled = false; btn.textContent = "取り込む"; }
+};
+
 // ---------- スリーブ画像 ----------
 // 画像は小さく縮めて data URL にし、このブラウザに保存する（相手にも盤面と一緒に送る）
 const validSleeve = u => typeof u === "string" && u.length < 120000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(u);

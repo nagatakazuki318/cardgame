@@ -3,6 +3,7 @@
 デュエル・マスターズのようなカードゲームを、ブラウザで2人対戦するための盤面ツールです。
 
 - 場のカードはドラッグで自由に置けます。できる操作は「タップ」と「裏返す」だけで、あとはプレイヤーが自分で動かします
+- デッキ設定の「画像から読み込む」で、カードが格子状に並んだデッキの画像からカード画像を切り出して取り込めます（画像は Supabase Storage の cardgame-images に保存）
 - デッキ設定は1行に「枚数 画像のURL」（マウスを乗せると拡大）。以前の「カード名 / コスト / 文明」の書き方も使えます
 - シールドの上にカードを落とすと重ねられます（重ねたシールドは1つと数えます）
 - シールド・マナ・墓地の枠に置いたカードは吸いついて自動で並びます（マナは半分重ねて上下逆向き、墓地は1つの山）
@@ -44,4 +45,14 @@ create policy "cardgame read" on public.cardgame_boards for select to anon, auth
 create policy "cardgame insert" on public.cardgame_boards for insert to anon, authenticated with check (pg_column_size(board) < 200000);
 create policy "cardgame update" on public.cardgame_boards for update to anon, authenticated using (true) with check (pg_column_size(board) < 200000);
 alter publication supabase_realtime add table public.cardgame_boards;
+```
+
+## Supabase Storage（画像から読み込む用）
+
+```sql
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('cardgame-images', 'cardgame-images', true, 307200, array['image/jpeg', 'image/webp', 'image/png']);
+create policy "cardgame images upload" on storage.objects
+  for insert to anon, authenticated
+  with check (bucket_id = 'cardgame-images' and (storage.foldername(name))[1] = 'cards');
 ```

@@ -204,6 +204,19 @@
   </div>
 </div>
 
+<div class="modal-bg" id="importModal">
+  <div class="modal" style="width:min(900px,100%)">
+    <h3>画像からデッキを読み込む</h3>
+    <div class="hint" id="importHint"></div>
+    <div id="importSections"></div>
+    <label style="display:flex; gap:6px; align-items:center; margin-top:8px"><input type="checkbox" id="importReplace" checked> 今の表を置き換える（外すと今の表に追加）</label>
+    <div class="btns" style="justify-content:flex-end; margin-top:10px">
+      <button id="importCancel">キャンセル</button>
+      <button class="primary" id="importOk">取り込む</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-bg" id="setupModal">
   <div class="modal">
     <h3>デッキ設定</h3>
@@ -232,7 +245,11 @@
     <textarea id="deckText" class="hidden" placeholder="1行に「枚数 カード名 / / / 画像URL」、または表計算ソフトから「枚数・カード名・URL」の列をそのまま貼り付け。「## 超次元ゾーン」「## GRゾーン」の行から下はそれぞれのゾーンのカードになります"></textarea>
     <div class="btns" style="justify-content:space-between; align-items:center; margin-top:6px">
       <span class="hint" id="deckCount" style="margin:0"></span>
-      <button id="btnTextMode">テキストで貼り付け</button>
+      <span class="btns">
+        <button id="btnImport">画像から読み込む</button>
+        <button id="btnTextMode">テキストで貼り付け</button>
+      </span>
+      <input type="file" id="importFile" accept="image/*" hidden>
     </div>
     <div class="btns" style="justify-content:flex-end; margin-top:8px">
       <button id="btnCancelSetup">キャンセル</button>
