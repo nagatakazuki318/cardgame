@@ -549,7 +549,6 @@ function drop(id, from, x, y) {
     if (t === "deck") { if (deckSide(y) === "bottom") toDeckBottom(id); else toDeckTop(id); }
     else if (t === "gr") { takeOut(id); if (deckSide(y, "#myGr") === "bottom") state.gr.push(id); else state.gr.unshift(id); }
     else if (t === "hand") toHand(id);
-    if (t === "deck" || t === "gr") toast(`${t === "gr" ? "GRゾーン" : "山札"}の${deckSide(y, t === "gr" ? "#myGr" : "#myDeck") === "bottom" ? "下" : "上"}に置きました`);
     else {
       const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height;
       const zone = zoneAt(nx, ny), base = zone === "shield" || !zone ? cardUnder(x, y, id, zone) : null;
@@ -562,6 +561,8 @@ function drop(id, from, x, y) {
     }
     if (t !== "table" && selected === id) selected = null;
   });
+  // 山札・GRに入れたときは、上と下のどちらに入ったかを知らせる
+  if (t === "deck" || t === "gr") toast(`${t === "gr" ? "GRゾーン" : "山札"}の${deckSide(y, t === "gr" ? "#myGr" : "#myDeck") === "bottom" ? "下" : "上"}に置きました`);
 }
 function onClick(kind, id, ev) {
   if (kind === "deck") {
