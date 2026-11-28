@@ -285,6 +285,7 @@ function render() {
     if (id === draggingId) el.style.visibility = "hidden";
     hand.appendChild(el); bindDrag(el, "hand", id);
   }
+  if (typeof fitHand === "function") fitHand();   // 手札の枚数が変わったらカードの大きさを合わせ直す
 
   // 相手の場（上下左右を反転して表示）
   const oh = $("#oppHalf"); oh.innerHTML = ""; guides(oh, true, opp?.table || []);
@@ -610,48 +611,78 @@ document.addEventListener("pointerdown", e => { if (selected && !toolbar.contain
 addEventListener("scroll", positionToolbar, { passive: true });
 
 // ---------- 手札の大きさ / 別ウィンドウ ----------
+// 下に置いているときは「小・中・大」。別ウィンドウのときは、ウィンドウの大きさに合わせてカードが伸び縮みする
 const HAND_SIZES = { s: 0, m: 112, l: 150 };   // s は盤面と同じ大きさ
 let handPrefs = { size: "m", floating: false, x: null, y: null, w: null, h: null };
 try { Object.assign(handPrefs, JSON.parse(localStorage.getItem("cardgame:hand") || "{}")); } catch (e) {}
 function saveHandPrefs() { try { localStorage.setItem("cardgame:hand", JSON.stringify(handPrefs)); } catch (e) {} }
+const GAP = 6, HEAD = 34, PAD = 12;
+// ウィンドウの中に手札が全部収まる、いちばん大きいカード幅を求める
+function fitHand() {
+  const tray = $("#handTray");
+  if (!handPrefs.floating) return;
+  const n = Math.max(1, state.hand.length);
+  const W = tray.clientWidth - PAD, H = tray.clientHeight - HEAD - PAD;
+  let best = 30;
+  for (let rows = 1; rows <= n; rows++) {
+    const cols = Math.ceil(n / rows);
+    const byW = (W - GAP * (cols - 1)) / cols, byH = ((H - GAP * (rows - 1)) / rows) / 1.4;
+    best = Math.max(best, Math.min(byW, byH));
+  }
+  tray.style.setProperty("--hand-cw", Math.floor(clamp(best, 30, 400)) + "px");
+}
 function applyHandPrefs() {
   const tray = $("#handTray"), px = HAND_SIZES[handPrefs.size];
-  tray.style.setProperty("--hand-cw", px ? px + "px" : "var(--cw-board)");
-  document.querySelectorAll("#handSize [data-size]").forEach(b => b.classList.toggle("on", b.dataset.size === handPrefs.size));
   tray.classList.toggle("floating", handPrefs.floating);
+  $("#handSize").classList.toggle("hidden", handPrefs.floating);
   $("#btnFloatHand").textContent = handPrefs.floating ? "下に戻す" : "別ウィンドウ";
+  document.querySelectorAll("#handSize [data-size]").forEach(b => b.classList.toggle("on", b.dataset.size === handPrefs.size));
   if (handPrefs.floating) {
-    const w = handPrefs.w || Math.min(innerWidth - 32, 760), h = handPrefs.h || (px || 84) * 1.4 + 70;
-    Object.assign(tray.style, { width: w + "px", height: h + "px" });
-    const x = clamp(handPrefs.x ?? innerWidth - w - 16, 0, Math.max(0, innerWidth - 80));
-    const y = clamp(handPrefs.y ?? innerHeight - h - 16, 0, Math.max(0, innerHeight - 40));
-    Object.assign(tray.style, { left: x + "px", top: y + "px" });
+    const w = handPrefs.w || Math.min(innerWidth - 32, 760), h = handPrefs.h || 260;
+    placeHand(handPrefs.x ?? innerWidth - w - 16, handPrefs.y ?? innerHeight - h - 16, w, h);
+    fitHand();
   } else {
     for (const k of ["width", "height", "left", "top"]) tray.style[k] = "";
+    tray.style.setProperty("--hand-cw", px ? px + "px" : "var(--cw-board)");
   }
 }
+function placeHand(x, y, w, h) {
+  w = clamp(w, 160, innerWidth); h = clamp(h, 100, innerHeight);
+  x = clamp(x, 0, Math.max(0, innerWidth - 60)); y = clamp(y, 0, Math.max(0, innerHeight - 40));
+  Object.assign(handPrefs, { x, y, w, h });
+  Object.assign($("#handTray").style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+}
 document.querySelectorAll("#handSize [data-size]").forEach(b => b.onclick = () => {
-  handPrefs.size = b.dataset.size; handPrefs.h = null; saveHandPrefs(); applyHandPrefs();
+  handPrefs.size = b.dataset.size; saveHandPrefs(); applyHandPrefs();
 });
 $("#btnFloatHand").onclick = () => { handPrefs.floating = !handPrefs.floating; saveHandPrefs(); applyHandPrefs(); };
-// タイトル部分をつかんでウィンドウを動かす
-$("#handHead").addEventListener("pointerdown", e => {
-  if (!handPrefs.floating || e.target.closest("button")) return;
-  e.preventDefault();
-  const tray = $("#handTray"), r = tray.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+// つかんで動かす：タイトル部分なら移動、ふち・角なら大きさを変える
+function dragWindow(e, dir) {
+  e.preventDefault(); e.stopPropagation();
+  const sx = e.clientX, sy = e.clientY, { x, y, w, h } = handPrefs;
   const onMove = ev => {
-    handPrefs.x = clamp(ev.clientX - dx, 0, innerWidth - 80); handPrefs.y = clamp(ev.clientY - dy, 0, innerHeight - 40);
-    tray.style.left = handPrefs.x + "px"; tray.style.top = handPrefs.y + "px";
+    const dx = ev.clientX - sx, dy = ev.clientY - sy;
+    if (dir === "move") { placeHand(x + dx, y + dy, w, h); return; }
+    let nx = x, ny = y, nw = w, nh = h;
+    if (dir.includes("e")) nw = w + dx;
+    if (dir.includes("s")) nh = h + dy;
+    if (dir.includes("w")) { nw = w - dx; nx = x + (w - clamp(nw, 160, innerWidth)); }
+    if (dir.includes("n")) { nh = h - dy; ny = y + (h - clamp(nh, 100, innerHeight)); }
+    placeHand(nx, ny, nw, nh); fitHand();
   };
   const onUp = () => { removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); saveHandPrefs(); };
   addEventListener("pointermove", onMove); addEventListener("pointerup", onUp);
+}
+$("#handHead").addEventListener("pointerdown", e => {
+  if (!handPrefs.floating || e.target.closest("button")) return;
+  dragWindow(e, "move");
 });
-// 右下の角で大きさを変えたら覚えておく
-new ResizeObserver(() => {
-  if (!handPrefs.floating) return;
-  const tray = $("#handTray");
-  handPrefs.w = tray.offsetWidth; handPrefs.h = tray.offsetHeight; saveHandPrefs();
-}).observe($("#handTray"));
+for (const dir of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
+  const g = document.createElement("div"); g.className = "rz rz-" + dir;
+  g.addEventListener("pointerdown", e => { if (handPrefs.floating) dragWindow(e, dir); });
+  $("#handTray").appendChild(g);
+}
+addEventListener("resize", () => { if (handPrefs.floating) { placeHand(handPrefs.x, handPrefs.y, handPrefs.w, handPrefs.h); fitHand(); } });
 applyHandPrefs();
 
 // ---------- 設定 / ルーム ----------
