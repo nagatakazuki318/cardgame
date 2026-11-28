@@ -143,3 +143,6 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 .guide.outside.hot { background: rgba(242,177,52,.18); border-color: var(--accent); }
 .deck-sec { margin: 10px 0 4px; font-size: 14px; }
 .deck-sec .hint { font-weight: normal; }
+.hyper-table th:nth-child(2), .hyper-table td:nth-child(2) { width: 24%; }
+.hyper-table th:nth-child(3), .hyper-table td:nth-child(3), .hyper-table th:nth-child(4), .hyper-table td:nth-child(4) { width: auto; }
+.hyper-table th:nth-child(5), .hyper-table td:nth-child(5) { width: 36px; }

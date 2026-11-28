@@ -79,6 +79,7 @@ function toTable(id, x, y, zone = null, slot = null) {
     faceUp,
     // シールドは「どの山に重なっているか」を slot で持つ（1枚だけなら自分のID）
     slot: zone === "shield" ? (slot || id) : null,
+    side: was ? was.side || 0 : 0,   // 両面カードの向き（0=表面, 1=裏面）
   };
 }
 function toHand(id) { takeOut(id); state.hand.push(id); }
@@ -93,9 +94,10 @@ function parseRows(text) {
     // 表計算ソフトからの貼り付け（タブ区切り）：数字の列＝枚数、URLの列＝画像、それ以外＝カード名
     if (line.includes("\t")) {
       const cols = line.split("\t").map(s => s.trim()).filter(Boolean);
-      const n = cols.find(c => /^\d+$/.test(c)), img = cols.find(c => /^https?:\/\//.test(c)) || "";
-      const name = cols.filter(c => c !== n && c !== img).join(" ");
-      if (name || img) rows.push({ n: n ? +n : 1, name: name.slice(0, 40), img: img.length <= 500 ? img : "", cost: "", civ: "" });
+      const n = cols.find(c => /^\d+$/.test(c)), urls = cols.filter(c => /^https?:\/\//.test(c) && c.length <= 500);
+      const img = urls[0] || "", img2 = urls[1] || "";   // URLが2つあれば2つ目は裏面の画像
+      const name = cols.filter(c => c !== n && !urls.includes(c)).join(" ");
+      if (name || img) rows.push({ n: n ? +n : 1, name: name.slice(0, 40), img, img2, cost: "", civ: "" });
       continue;
     }
     line = line.trim();
@@ -103,18 +105,23 @@ function parseRows(text) {
     const m = line.match(/^(\d+)\s*[x×]?\s+(.+)$/) || line.match(/^(.+?)\s*[x×]\s*(\d+)$/);
     if (m) { if (/^\d+$/.test(m[1])) { count = +m[1]; line = m[2]; } else { line = m[1]; count = +m[2]; } }
     // 行末の画像URL（任意）を先に取り出す。URLの中にも「/」があるため
-    let img = "";
-    const u = line.match(/(?:^|\s|\/)\s*(https?:\/\/\S+)\s*$/);
-    if (u && u[1].length <= 500) { img = u[1]; line = line.slice(0, u.index + u[0].indexOf(u[1])).replace(/[\s\/]+$/, ""); }
+    // 「… / 表の画像URL / 裏面の画像URL」のように2つあれば、2つ目は裏面
+    const urls = [];
+    for (let k = 0; k < 2; k++) {
+      const u = line.match(/(?:^|\s|\/)\s*(https?:\/\/\S+)\s*$/);
+      if (!u || u[1].length > 500) break;
+      urls.unshift(u[1]); line = line.slice(0, u.index + u[0].indexOf(u[1])).replace(/[\s\/]+$/, "");
+    }
+    const img = urls[0] || "", img2 = urls[1] || "";
     const [name = "", cost, civ] = line.split("/").map(s => s.trim());
     if (!name && !img) continue;   // 「枚数 画像URL」だけでもOK
-    rows.push({ n: count, name: name.slice(0, 40), cost: (cost || "").slice(0, 3), civ: civ || "", img });
+    rows.push({ n: count, name: name.slice(0, 40), cost: (cost || "").slice(0, 3), civ: civ || "", img, img2 });
   }
   return rows;
 }
 function parseDeck(text) {
   const list = [];
-  for (const r of parseRows(text)) for (let i = 0; i < Math.min(r.n, 60); i++) list.push({ name: r.name, cost: r.cost, civ: r.civ, img: r.img });
+  for (const r of parseRows(text)) for (let i = 0; i < Math.min(r.n, 60); i++) list.push({ name: r.name, cost: r.cost, civ: r.civ, img: r.img, img2: r.img2 || "" });
   return list.slice(0, 120);
 }
 // 行 → テキスト（保存用。読み込みは parseRows）
@@ -122,7 +129,8 @@ function rowsToText(rows) {
   return rows.filter(r => r.n > 0 && (r.name || r.img)).map(r => {
     const name = (r.name || "").replace(/\//g, "／");
     const extra = r.cost || r.civ ? ` / ${r.cost || ""} / ${r.civ || ""}` : "";
-    return [r.n, name ? name + extra + (r.img ? (extra ? " / " : " / / / ") + r.img : "") : r.img].join(" ");
+    const imgs = r.img ? r.img + (r.img2 ? " / " + r.img2 : "") : "";
+    return [r.n, name ? name + extra + (imgs ? (extra ? " / " : " / / / ") + imgs : "") : imgs].join(" ");
   }).join("\n");
 }
 // デッキのテキストを「メイン」と「超次元」に分ける（「## 超次元ゾーン」の行から下が超次元）
@@ -157,7 +165,7 @@ function publicBoard() {
     // 山札を見ている最中なら枚数を伝える。「相手にも見せる」ときだけカードの中身も送る
     peek: peek ? { n: peekList().length, cards: peek.reveal ? peekList().map(id => state.cards[id]) : null } : null,
     table: Object.entries(state.table).map(([id, t]) => {
-      const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, slot: t.slot || null, tapped: t.tapped, faceUp: t.faceUp };
+      const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, slot: t.slot || null, tapped: t.tapped, faceUp: t.faceUp, side: t.side || 0 };
       return t.faceUp ? { ...pub, ...state.cards[id] } : pub;   // 裏向きのカードは名前を送らない
     }),
   };
@@ -212,9 +220,10 @@ function cardEl(c, faceVisible) {
     el.innerHTML = `<div class="civ" style="background:${CIV[c.civ] || "#999"}"></div><div class="name"></div>${c.cost ? `<div class="cost"></div>` : ""}`;
     el.querySelector(".name").textContent = c.name || "（画像なし）";
     if (c.cost) el.querySelector(".cost").textContent = c.cost;
-    if (validImg(c.img)) {
+    const src = shownImg(c);
+    if (src) {
       const img = document.createElement("img");
-      img.src = c.img; img.alt = c.name || "カード"; img.draggable = false; img.referrerPolicy = "no-referrer";
+      img.src = src; img.alt = c.name || "カード"; img.draggable = false; img.referrerPolicy = "no-referrer";
       img.onerror = () => { img.remove(); el.classList.remove("has-img"); };   // 読めなければ文字表示に戻す
       el.classList.add("has-img"); el.appendChild(img);
       el.addEventListener("pointerenter", () => showPreview(c));
@@ -224,11 +233,14 @@ function cardEl(c, faceVisible) {
   return el;
 }
 const validImg = u => typeof u === "string" && /^https?:\/\/\S+$/.test(u) && u.length <= 500;
+// 両面カード（裏面の画像があるカード）は side=1 のとき裏面の画像を出す
+const isTwoSided = c => validImg(c?.img2);
+function shownImg(c) { return c.side && isTwoSided(c) ? c.img2 : (validImg(c.img) ? c.img : null); }
 // カードにマウスを乗せたとき、画像を大きく表示する
 function showPreview(c) {
   if (draggingId) return;
   const p = $("#preview"); p.innerHTML = "";
-  const img = document.createElement("img"); img.src = c.img; img.alt = c.name; img.referrerPolicy = "no-referrer";
+  const img = document.createElement("img"); img.src = shownImg(c); img.alt = c.name || "カード"; img.referrerPolicy = "no-referrer";
   p.appendChild(img); p.style.display = "block";
 }
 function hidePreview() { $("#preview").style.display = "none"; }
@@ -311,7 +323,7 @@ function render() {
   const deck = pileEl(state.deck.length, "山札"); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
   bindDrag(deck, "deck");
   for (const [id, t] of Object.entries(state.table)) {
-    const el = cardEl(state.cards[id], t.faceUp);
+    const el = cardEl({ ...state.cards[id], side: t.side }, t.faceUp);
     el.classList.add("mine"); if (t.tapped) el.classList.add("tapped"); if (id === selected) el.classList.add("selected");
     if (t.zone === "mana") el.classList.add("mana");
     if (id === draggingId) el.style.visibility = "hidden";
@@ -473,7 +485,7 @@ function renderGrave() {
   const mine = graveView === "me";
   // 上に乗っている（最後に置いた）カードから順に並べる
   const list = mine
-    ? Object.entries(state.table).filter(([, t]) => t.zone === graveZone).sort((a, b) => b[1].z - a[1].z).map(([id, t]) => ({ id, ...state.cards[id], faceUp: true }))
+    ? Object.entries(state.table).filter(([, t]) => t.zone === graveZone).sort((a, b) => b[1].z - a[1].z).map(([id, t]) => ({ id, ...state.cards[id], side: t.side, faceUp: true }))
     : (opp?.table || []).filter(t => t.zone === graveZone).sort((a, b) => b.z - a.z);
   if (gravePick && !list.some(c => c.id === gravePick)) gravePick = null;
   $("#graveTitle").textContent = `${mine ? "自分" : (opp?.name || "相手") + "さん"}の${PILE_NAME[graveZone]}（${list.length}枚）`;
@@ -649,7 +661,7 @@ function positionToolbar() {
   if (!el) { hideToolbar(); return; }
   const t = state.table[selected];
   $("#tbTap").textContent = t.tapped ? "アンタップ" : "タップ";
-  $("#tbFlip").textContent = t.faceUp ? "裏にする" : "表にする";
+  $("#tbFlip").textContent = isTwoSided(state.cards[selected]) && t.faceUp ? (t.side ? "表面にする" : "裏面にする") : (t.faceUp ? "裏にする" : "表にする");
   toolbar.style.display = "flex";
   const r = el.getBoundingClientRect(), tr = toolbar.getBoundingClientRect();
   toolbar.style.left = clamp(r.left + r.width / 2 - tr.width / 2, 8, innerWidth - tr.width - 8) + "px";
@@ -657,7 +669,12 @@ function positionToolbar() {
 }
 function hideToolbar() { toolbar.style.display = "none"; }
 $("#tbTap").onclick = e => { e.stopPropagation(); if (selected) update(() => state.table[selected].tapped = !state.table[selected].tapped); };
-$("#tbFlip").onclick = e => { e.stopPropagation(); if (selected) update(() => state.table[selected].faceUp = !state.table[selected].faceUp); };
+$("#tbFlip").onclick = e => {
+  e.stopPropagation(); if (!selected) return;
+  const t = state.table[selected];
+  // 両面カードは表面⇔裏面の画像を切り替える（スリーブの裏向きにはしない）
+  update(() => { if (isTwoSided(state.cards[selected]) && t.faceUp) t.side = t.side ? 0 : 1; else t.faceUp = !t.faceUp; });
+};
 document.addEventListener("pointerdown", e => { if (selected && !toolbar.contains(e.target)) { selected = null; render(); } });
 addEventListener("scroll", positionToolbar, { passive: true });
 
@@ -757,17 +774,24 @@ function renderDeckRows() {
     const body = $(TBODY[key]); body.innerHTML = "";
     deckRows[key].forEach((r, i) => {
       const tr = document.createElement("tr");
+      const urlCell = cls => `<td><div class="d-url-cell"><input type="text" class="${cls}" placeholder="https://..."><img class="d-thumb" alt=""></div></td>`;
       tr.innerHTML = `<td><input type="number" min="1" max="60" class="d-n"></td>
         <td><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）"></td>
-        <td class="d-url-cell"><input type="text" class="d-img" placeholder="https://..."><img class="d-thumb" alt=""></td>
+        ${urlCell("d-img")}${key === "hyper" ? urlCell("d-img2") : ""}
         <td><button class="d-del" title="この行を消す">×</button></td>`;
-      const [n, name, img] = tr.querySelectorAll("input"), thumb = tr.querySelector(".d-thumb");
-      n.value = r.n; name.value = r.name; img.value = r.img;
-      const showThumb = () => { thumb.style.display = validImg(r.img) ? "" : "none"; if (validImg(r.img)) thumb.src = r.img; };
-      thumb.referrerPolicy = "no-referrer"; thumb.onerror = () => thumb.style.display = "none"; showThumb();
+      const n = tr.querySelector(".d-n"), name = tr.querySelector(".d-name");
+      n.value = r.n; name.value = r.name;
       n.oninput = () => { r.n = clamp(parseInt(n.value) || 0, 0, 60); updateCount(); };
       name.oninput = () => { r.name = name.value; updateCount(); };
-      img.oninput = () => { r.img = img.value.trim(); showThumb(); updateCount(); };
+      // 画像URLの欄（超次元は表面と裏面の2つ）。正しいURLなら横に小さく画像を出す
+      for (const [cls, field] of [["d-img", "img"], ["d-img2", "img2"]]) {
+        const input = tr.querySelector("." + cls); if (!input) continue;
+        const thumb = input.nextElementSibling;
+        input.value = r[field] || "";
+        const showThumb = () => { thumb.style.display = validImg(r[field]) ? "" : "none"; if (validImg(r[field])) thumb.src = r[field]; };
+        thumb.referrerPolicy = "no-referrer"; thumb.onerror = () => thumb.style.display = "none"; showThumb();
+        input.oninput = () => { r[field] = input.value.trim(); showThumb(); updateCount(); };
+      }
       tr.querySelector(".d-del").onclick = () => { deckRows[key].splice(i, 1); renderDeckRows(); };
       body.appendChild(tr);
     });
