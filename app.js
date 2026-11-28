@@ -107,6 +107,8 @@ function startGame(text) {
 function publicBoard() {
   return {
     name: session.name, deck: state.deck.length, hand: state.hand.length, back: mySleeve() || null,
+    // 山札を見ている最中なら枚数を伝える。「相手にも見せる」ときだけカードの中身も送る
+    peek: peek ? { n: peekList().length, cards: peek.reveal ? peekList().map(id => state.cards[id]) : null } : null,
     table: Object.entries(state.table).map(([id, t]) => {
       const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, tapped: t.tapped, faceUp: t.faceUp };
       return t.faceUp ? { ...pub, ...state.cards[id] } : pub;   // 裏向きのカードは名前を送らない
@@ -277,6 +279,13 @@ function render() {
     }
     for (let i = 0; i < opp.hand; i++) ohand.appendChild(cardEl({}, false));
     $("#oppLabel").textContent = `${opp.name || "相手"}の手札（${opp.hand}枚）`;
+    const pk = opp.peek;
+    $("#oppPeek").classList.toggle("hidden", !pk);
+    if (pk) {
+      $("#oppPeekText").textContent = `${opp.name || "相手"}さんが山札の上から${pk.n}枚を見ています${pk.cards ? "（公開中）" : ""}`;
+      const box = $("#oppPeekCards"); box.innerHTML = "";
+      for (const c of pk.cards || []) box.appendChild(cardEl(c, true));
+    }
   } else {
     $("#oppLabel").textContent = "相手はまだ入室していません";
   }
@@ -394,6 +403,67 @@ document.querySelectorAll("#graveActions [data-to]").forEach(b => b.onclick = ()
 $("#btnCloseGrave").onclick = closeGrave;
 $("#graveModal").addEventListener("click", e => { if (e.target.id === "graveModal") closeGrave(); });
 addEventListener("keydown", e => { if (e.key === "Escape" && graveView) closeGrave(); });
+
+// ---------- 山札の上を見る ----------
+let peek = null, peekPick = null;   // peek: { ids: 見ているカード, done: 行き先を決めたカード, reveal }
+function peekList() { return peek ? peek.ids.filter(id => !peek.done.includes(id) && state.deck.includes(id)) : []; }
+function setPeekN(n) {
+  n = clamp(n, 1, Math.min(20, state.deck.length));
+  peek.ids = state.deck.slice(0, n); peek.done = []; peekPick = null;
+}
+function openPeek() {
+  if (!state.deck.length) { toast("山札がありません"); return; }
+  peek = { ids: [], done: [], reveal: false }; setPeekN(3);
+  $("#peekReveal").checked = false;
+  $("#peekModal").classList.add("open"); save(); renderPeek();
+}
+function closePeek() { peek = null; peekPick = null; $("#peekModal").classList.remove("open"); save(); render(); }
+function renderPeek() {
+  if (!peek) return;
+  const list = peekList();
+  if (peekPick && !list.includes(peekPick)) peekPick = null;
+  $("#peekN").textContent = peek.ids.length;
+  // 1枚でも行き先を決めたら枚数は変えられない
+  $("#peekMinus").disabled = $("#peekPlus").disabled = peek.done.length > 0;
+  $("#peekHint").textContent = list.length ? "左が山札の一番上です。カードを押すと行き先を選べます。" : "見ているカードはもうありません。";
+  const box = $("#peekList"); box.innerHTML = "";
+  for (const id of list) {
+    const el = cardEl(state.cards[id], true); el.classList.add("mine");
+    if (id === peekPick) el.classList.add("selected");
+    el.addEventListener("click", () => { peekPick = peekPick === id ? null : id; renderPeek(); });
+    box.appendChild(el);
+  }
+  $("#peekActions").classList.toggle("hidden", !peekPick);
+  if (peekPick) $("#peekPickName").textContent = `「${state.cards[peekPick].name}」を`;
+}
+function toDeckBottom(id) { takeOut(id); state.deck.push(id); }
+const PEEK_MOVES = {
+  hand: id => toHand(id),
+  mana: id => toTable(id, 0.5, 0.83, "mana"),
+  grave: id => toTable(id, 0.9, 0.5, "grave"),
+  shield: id => toTable(id, 0.3, 0.5, "shield"),
+  battle: id => { toTable(id, 0.5 + (Math.random() - 0.5) * 0.5, 0.17); state.table[id].faceUp = true; },
+  top: id => { toDeckTop(id); peek.done.push(id); },
+  bottom: id => { toDeckBottom(id); peek.done.push(id); },
+};
+document.querySelectorAll("#peekActions [data-to]").forEach(b => b.onclick = () => {
+  const id = peekPick; if (!id) return;
+  peekPick = null; update(() => PEEK_MOVES[b.dataset.to](id)); renderPeek();
+});
+document.querySelectorAll("#peekModal [data-rest]").forEach(b => b.onclick = () => {
+  const rest = peekList(), to = b.dataset.rest;
+  update(() => {
+    if (to === "top") { rest.forEach(takeOut); state.deck.unshift(...rest); }   // 表示の順のまま山札の上へ
+    else if (to === "bottom") rest.forEach(toDeckBottom);
+    else rest.forEach(id => toTable(id, 0.9, 0.5, "grave"));
+  });
+  closePeek();
+});
+$("#peekMinus").onclick = () => { setPeekN(peek.ids.length - 1); save(); renderPeek(); };
+$("#peekPlus").onclick = () => { setPeekN(peek.ids.length + 1); save(); renderPeek(); };
+$("#peekReveal").onchange = () => { peek.reveal = $("#peekReveal").checked; save(); };
+$("#btnPeek").onclick = openPeek;
+addEventListener("keydown", e => { if (e.key === "Escape" && peek) $("#peekModal [data-rest=top]").click(); });
 
 // ---------- タップ / 裏返す ----------
 const toolbar = $("#toolbar");

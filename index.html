@@ -10,6 +10,7 @@
 <header>
   <h1>🃏 カードゲーム盤面</h1>
   <button id="btnSetup">デッキ設定</button>
+  <button id="btnPeek">山札を見る</button>
   <button id="btnShuffle">山札をシャッフル</button>
   <button id="btnSleeve">スリーブ画像</button>
   <input type="file" id="sleeveFile" accept="image/*" hidden>
@@ -25,6 +26,7 @@
   <div class="tray opp-tray" id="oppTray">
     <span class="tray-label" id="oppLabel">相手の手札</span>
     <div class="tray-cards" id="oppHand"></div>
+    <div id="oppPeek" class="hidden" style="margin-top:6px"><span class="tray-label" id="oppPeekText"></span><div class="tray-cards" id="oppPeekCards"></div></div>
   </div>
 
   <div id="table">
@@ -78,6 +80,34 @@
     </div>
     <div class="btns" style="justify-content:flex-end; margin-top:10px">
       <button id="btnCloseGrave">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="peekModal">
+  <div class="modal">
+    <h3>山札の上を見る</h3>
+    <div class="btns" style="align-items:center">
+      見る枚数 <button id="peekMinus">−</button> <b id="peekN">3</b> <button id="peekPlus">＋</button>
+      <span style="margin-left:12px"><input type="checkbox" id="peekReveal"> <span>相手にも見せる</span></span>
+    </div>
+    <div class="hint" id="peekHint"></div>
+    <div class="tray-cards" id="peekList"></div>
+    <div class="btns hidden" id="peekActions" style="margin-top:10px; align-items:center">
+      <span id="peekPickName"></span>
+      <button data-to="hand">手札へ</button>
+      <button data-to="mana">マナへ</button>
+      <button data-to="grave">墓地へ</button>
+      <button data-to="shield">シールドへ</button>
+      <button data-to="battle">バトルゾーンへ</button>
+      <button data-to="top">山札の上へ</button>
+      <button data-to="bottom">山札の下へ</button>
+    </div>
+    <div class="btns" style="margin-top:12px; align-items:center">
+      <span class="hint" style="margin:0">残りのカードを：</span>
+      <button data-rest="top">山札の上へ（この順）</button>
+      <button data-rest="bottom">山札の下へ（この順）</button>
+      <button data-rest="grave">墓地へ</button>
     </div>
   </div>
 </div>

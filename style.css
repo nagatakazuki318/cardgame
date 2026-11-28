@@ -85,3 +85,5 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
   width: 220px; border-radius: 10px; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,.6); }
 #preview img { width: 100%; display: block; }
 @media (hover: none) { #preview { display: none !important; } }
+#oppPeekCards .card { width: var(--cw); height: var(--ch); }
+#oppPeekText { color: var(--accent); }
