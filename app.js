@@ -69,6 +69,7 @@ const cardName = id => state.cards[id]?.name ? `「${state.cards[id].name}」` :
 
 // ---------- カードの移動 ----------
 function takeOut(id) {
+  if (id === state.topUpId) state.topUpId = null;   // 表向きにしていたカードが山札の上から離れたら元に戻す
   state.deck = state.deck.filter(x => x !== id);
   state.gr = state.gr.filter(x => x !== id);
   state.hand = state.hand.filter(x => x !== id);
@@ -76,11 +77,11 @@ function takeOut(id) {
   return was;
 }
 function toTable(id, x, y, zone = null, slot = null) {
-  const fromDeck = state.deck.includes(id);
+  const fromDeck = state.deck.includes(id), wasTopUp = id === state.topUpId;
   const was = takeOut(id);
   // 山札から出したカードは裏向き、手札から出したカードは表向き。
   // 吸いつく枠に入れたときは、シールドは裏向き・マナと墓地は表向きにそろえる
-  let faceUp = was ? was.faceUp : !fromDeck;
+  let faceUp = was ? was.faceUp : !fromDeck || wasTopUp;   // 表向きにしていた山札の上は表のまま出る
   if (zone === "shield") faceUp = false;
   if (zone === "mana" || PILES.includes(zone)) faceUp = true;
   state.table[id] = {
@@ -178,7 +179,7 @@ function startGame(text) {
 // ---------- 同期（Supabase） ----------
 function publicBoard() {
   return {
-    name: session.name, deck: state.deck.length, gr: state.gr.length, grOn: state.gr.length > 0 || hasGr(), hand: state.hand.length, back: mySleeve() || null,
+    name: session.name, deck: state.deck.length, deckTop: topUp() ? state.cards[state.deck[0]] : null, gr: state.gr.length, grOn: state.gr.length > 0 || hasGr(), hand: state.hand.length, back: mySleeve() || null,
     handIds: [...state.hand],   // 手札の並び（中身は送らない）。相手が手札のカードを選べるように
     points: [...points],   // 選択している相手のカード
     rps,                   // じゃんけん { n: 回数, hand: "g"|"c"|"p"|null }
@@ -323,9 +324,12 @@ function layout(cards, half) {
   }
   return pos;
 }
-function pileEl(count, label, gr = false) {
+function pileEl(count, label, gr = false, faceCard = null) {
   const p = document.createElement("div"); p.className = "pile";
-  const back = cardEl({ gr }, false); if (!count) back.style.opacity = ".2"; p.appendChild(back);
+  // 表向きにした山札の上はカードの面を出す
+  const back = faceCard ? cardEl(faceCard, true) : cardEl({ gr }, false);
+  if (!count) back.style.opacity = ".2";
+  p.appendChild(back);
   const n = document.createElement("div"); n.className = "count"; n.textContent = count; p.appendChild(n);
   const l = document.createElement("div"); l.className = "pile-label"; l.textContent = label; p.appendChild(l);
   return p;
@@ -350,7 +354,7 @@ function render() {
   guides(me, false, mine, myGrOn);
   const myPos = layout(mine, me); lastMyPos = myPos;
   for (const id of [...tableSel]) if (!state.table[id]) tableSel.delete(id);
-  const deck = pileEl(state.deck.length, "山札"); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
+  const deck = pileEl(state.deck.length, "山札", false, topUp() ? state.cards[state.deck[0]] : null); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
   bindDrag(deck, "deck");
   if (myGrOn) {
     const gr = pileEl(state.gr.length, "GR", true); gr.id = "myGr"; place(gr, GR_POS.x, GR_POS.y, me); me.appendChild(gr);
@@ -386,7 +390,7 @@ function render() {
   const oh = $("#oppHalf"); oh.innerHTML = ""; guides(oh, true, opp?.table || [], !!opp?.grOn);
   const ohand = $("#oppHand"); ohand.innerHTML = "";
   if (opp) {
-    const od = pileEl(opp.deck, "相手の山札"); od.classList.add("opp-pile"); place(od, 1 - DECK_POS.x, 1 - DECK_POS.y, oh); oh.appendChild(od);
+    const od = pileEl(opp.deck, "相手の山札", false, opp.deckTop || null); od.classList.add("opp-pile"); place(od, 1 - DECK_POS.x, 1 - DECK_POS.y, oh); oh.appendChild(od);
     if (opp.grOn) { const og = pileEl(opp.gr, "相手のGR", true); og.classList.add("opp-pile"); place(og, 1 - GR_POS.x, 1 - GR_POS.y, oh); oh.appendChild(og); }
     const oppPos = layout(opp.table, oh);
     for (const t of opp.table) {
@@ -639,8 +643,12 @@ function renderRps() {
   $("#rpsAgain").textContent = finished && mine === theirs ? "あいこでもう一回" : "もう一回";
 }
 // 相手がじゃんけんを始めたら、こちらの画面にも自動で出す
+let rpsBaseline;   // ページを開いたときに相手の盤面に残っていたじゃんけんの回（これ以前は自動で開かない）
 function checkRpsIncoming() {
-  const o = opp?.rps;
+  if (!opp) return;
+  if (rpsBaseline === undefined) { rpsBaseline = opp.rps?.n ?? -1; return; }
+  const o = opp.rps;
+  if (o && o.n <= rpsBaseline) return;
   if (!o || !o.hand || o.n <= rpsClosedN) return;
   if (!rps || o.n > rps.n) rps = { n: o.n, hand: null };
   if (o.n === rps.n && !$("#rpsModal").classList.contains("open")) { $("#rpsModal").classList.add("open"); schedulePublish(); }
@@ -855,6 +863,7 @@ addEventListener("keydown", e => { if (e.key === "Escape" && graveView) closeGra
 const deckMenu = $("#deckMenu");
 function openDeckMenu(x, y) {
   hideToolbar();
+  $('[data-deck="topUp"]').textContent = topUp() ? "山札の上を裏向きに戻す" : "山札の上を表向きにする";
   deckMenu.style.display = "flex";
   const r = deckMenu.getBoundingClientRect();
   deckMenu.style.left = clamp(x, 8, innerWidth - r.width - 8) + "px";
@@ -868,11 +877,10 @@ const DECK_ACTIONS = {
   peekBottom: () => openPeekCount("bottom"),
   peekAll: () => openPeek(state.deck.length, "all"),
   shuffle: () => { update(() => shuffle(state.deck)); toast("山札をシャッフルしました"); },
-  mana: () => update(() => toTable(state.deck[0], 0.5, 0.83, "mana")),
-  grave: () => update(() => toTable(state.deck[0], 0.9, 0.5, "grave")),
-  shield: () => update(() => toTable(state.deck[0], 0.3, 0.5, "shield")),
-  temp: () => update(() => toTemp(state.deck[0])),
+  // 山札のいちばん上を表向きにする／裏向きに戻す（相手にも見える）。そのカードが上からいなくなったら次のカードは裏向き
+  topUp: () => update(() => { state.topUpId = topUp() ? null : state.deck[0]; }),
 };
+function topUp() { return !!state.topUpId && state.deck[0] === state.topUpId; }
 deckMenu.querySelectorAll("[data-deck]").forEach(b => b.onclick = () => {
   hideDeckMenu();
   if (!state.deck.length && b.dataset.deck !== "shuffle") { toast("山札がありません"); return; }
@@ -887,7 +895,8 @@ let peekFrom = "top";   // 山札の上から見るか、下から見るか
 function openPeekCount(from) {
   peekFrom = from;
   $("#pcTitle").textContent = `山札の${from === "bottom" ? "下" : "上"}から何枚見ますか？`;
-  const n = $("#pcN"); n.max = state.deck.length;   // 枚数の上限は山札の枚数だけ n.value = Math.min(+n.value || 3, n.max);
+  // 枚数の上限は山札の枚数だけ
+  const n = $("#pcN"); n.max = state.deck.length; n.value = Math.min(+n.value || 3, n.max);
   $("#peekCountModal").classList.add("open"); n.focus(); n.select();
 }
 $("#pcMinus").onclick = () => { $("#pcN").value = clamp((+$("#pcN").value || 1) - 1, 1, +$("#pcN").max); };
