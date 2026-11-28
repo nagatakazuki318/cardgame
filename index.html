@@ -23,7 +23,10 @@
 
 <div class="wrap">
   <div class="tray opp-tray" id="oppTray">
-    <span class="tray-label" id="oppLabel">相手の手札</span>
+    <div class="tray-head">
+      <span class="tray-label" id="oppLabel">相手の手札</span>
+      <button id="btnPointAll">相手の場を全部選ぶ</button>
+    </div>
     <div class="tray-cards" id="oppHand"></div>
     <div id="oppPeek" class="hidden" style="margin-top:6px"><span class="tray-label" id="oppPeekText"></span><div class="tray-cards" id="oppPeekCards"></div></div>
   </div>
@@ -58,6 +61,7 @@
         <span class="seg" id="handSize">
           <button data-size="s">小</button><button data-size="m">中</button><button data-size="l">大</button>
         </span>
+        <button id="btnPickHand">全部選ぶ</button>
         <button id="btnShuffleHand">シャッフル</button>
         <button id="btnFloatHand">別ウィンドウ</button>
       </span>

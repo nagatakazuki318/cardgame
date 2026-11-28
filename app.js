@@ -300,7 +300,7 @@ function layout(cards, half) {
   for (const [k, members] of groups) {
     const anchor = members.find(m => m.id === k) || members[0];
     const rest = members.filter(m => m !== anchor);
-    [anchor, ...rest].forEach((c, j) => pos[c.id] = { x: anchor.x + (j * cw * 0.06) / W, y: anchor.y - (j * ch * 0.14) / H, zi: zi++ });
+    [anchor, ...rest].forEach((c, j) => pos[c.id] = { x: anchor.x, y: anchor.y - (j * ch * 0.14) / H, zi: zi++ });
   }
   for (const key of SNAP) {
     const r = GUIDES.find(g => g.key === key).r;
@@ -318,10 +318,9 @@ function layout(cards, half) {
       // 同じ slot のカードは1つの山として、少しずらして重ねる
       const stacks = [];
       for (const c of list) { const k = c.slot || c.id; let s = stacks.find(s => s.k === k); if (!s) stacks.push(s = { k, cards: [] }); s.cards.push(c); }
-      const extra = (Math.max(...stacks.map(s => s.cards.length)) - 1) * cw * 0.18;   // 重ねてずらした分も空ける
-      const step = stacks.length > 1 ? Math.min(cw + 16 + extra, (avail - extra) / (stacks.length - 1)) : 0;
+      const step = stacks.length > 1 ? Math.min(cw + 16, avail / (stacks.length - 1)) : 0;   // 重ねても間隔は変えない
       stacks.forEach((s, i) => s.cards.forEach((c, j) => {
-        pos[c.id] = { x: (left + i * step + j * cw * 0.18) / W, y: cy - (j * ch * 0.06) / H, zi: 2000 + i * 10 + j };
+        pos[c.id] = { x: (left + i * step) / W, y: cy - (j * ch * 0.1) / H, zi: 2000 + i * 10 + j };   // 上のカードほど少し上に
       }));
       continue;
     }
@@ -408,7 +407,7 @@ function render() {
       // 一時置き場のカードは相手にも読めるよう、大きく正しい向きで出す
       if (t.zone === "temp") el.classList.add("big"); else el.classList.add(t.zone === "mana" ? "opp-mana" : "opp-card");
       const p = oppPos[t.id];
-      el.style.zIndex = p.zi; place(el, 1 - p.x, 1 - p.y, oh); oh.appendChild(el);
+      el.style.zIndex = p.zi; if (!PILES.includes(t.zone)) el.dataset.oid = t.id; place(el, 1 - p.x, 1 - p.y, oh); oh.appendChild(el);
       if (PILES.includes(t.zone)) { el.style.cursor = "pointer"; el.addEventListener("click", () => openGrave("opp", t.zone)); }
       else {
         // 相手のカードは押すと選択／解除（相手の画面でも分かるように送る）
@@ -421,6 +420,7 @@ function render() {
       const c = cardEl({}, false); c.classList.add("upside-down");
       const hid = opp.handIds?.[i];
       if (hid) {   // 相手の手札も押すと選択（中身は見えないまま）
+        c.dataset.oid = hid;
         if (points.has(hid)) c.classList.add("pointed-by-me");
         c.style.cursor = "pointer";
         c.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.stopPropagation(); togglePoint(hid); });
@@ -761,28 +761,45 @@ function dropGroup(dragId, x, y) {
     if (t !== "table") tableSel.clear();
   });
 }
-// 盤面の空いているところをドラッグすると、四角で囲んだカードを選ぶ
-$("#myHalf").addEventListener("pointerdown", e => {
-  if (e.button !== 0 || e.target.closest(".card, .pile")) return;
-  e.preventDefault();
-  const sx = e.clientX, sy = e.clientY, add = e.ctrlKey || e.shiftKey || e.metaKey;
-  const box = document.createElement("div"); box.className = "rubber"; document.body.appendChild(box);
-  const rect = ev => ({ l: Math.min(sx, ev.clientX), t: Math.min(sy, ev.clientY), r: Math.max(sx, ev.clientX), b: Math.max(sy, ev.clientY) });
-  const onMove = ev => { const q = rect(ev); Object.assign(box.style, { left: q.l + "px", top: q.t + "px", width: q.r - q.l + "px", height: q.b - q.t + "px" }); };
-  const onUp = ev => {
-    removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); box.remove();
-    const q = rect(ev);
-    if (!add) tableSel.clear();
-    if (q.r - q.l > 6 || q.b - q.t > 6) {
-      for (const el of document.querySelectorAll("#myHalf .card[data-id]")) {
-        const c = el.getBoundingClientRect();
-        if (c.left < q.r && c.right > q.l && c.top < q.b && c.bottom > q.t) tableSel.add(el.dataset.id);
+// 空いているところをドラッグすると、四角で囲んだカードを選ぶ（自分の場・相手の場・手札・相手の手札）
+// area: ドラッグを始められる場所、cards: 選べるカード、pick(ids, add): 選んだときの処理
+function rubberSelect(area, cards, pick) {
+  area.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.target.closest(".card, .pile, button, .tray-head, .rz")) return;
+    e.preventDefault();
+    const sx = e.clientX, sy = e.clientY, add = e.ctrlKey || e.shiftKey || e.metaKey;
+    const box = document.createElement("div"); box.className = "rubber"; document.body.appendChild(box);
+    const rect = ev => ({ l: Math.min(sx, ev.clientX), t: Math.min(sy, ev.clientY), r: Math.max(sx, ev.clientX), b: Math.max(sy, ev.clientY) });
+    const onMove = ev => { const q = rect(ev); Object.assign(box.style, { left: q.l + "px", top: q.t + "px", width: q.r - q.l + "px", height: q.b - q.t + "px" }); };
+    const onUp = ev => {
+      removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); box.remove();
+      const q = rect(ev), ids = [];
+      if (q.r - q.l > 6 || q.b - q.t > 6) {
+        for (const el of document.querySelectorAll(cards)) {
+          const c = el.getBoundingClientRect();
+          if (c.left < q.r && c.right > q.l && c.top < q.b && c.bottom > q.t) ids.push(el.dataset.id || el.dataset.oid);
+        }
       }
-    }
-    render();
-  };
-  addEventListener("pointermove", onMove); addEventListener("pointerup", onUp);
-});
+      pick(ids, add);
+    };
+    addEventListener("pointermove", onMove); addEventListener("pointerup", onUp);
+  });
+}
+rubberSelect($("#myHalf"), "#myHalf .card[data-id]", (ids, add) => { if (!add) tableSel.clear(); ids.forEach(i => tableSel.add(i)); render(); });
+rubberSelect($("#handTray"), "#hand .card[data-id]", (ids, add) => { if (!add) handPicks.clear(); ids.forEach(i => handPicks.add(i)); render(); });
+const pickOpp = (ids, add) => { if (!add) points.clear(); ids.forEach(i => points.add(i)); selected = null; schedulePublish(); render(); };
+rubberSelect($("#oppHalf"), "#oppHalf .card[data-oid]", pickOpp);
+rubberSelect($("#oppTray"), "#oppHand .card[data-oid]", pickOpp);
+// 「全部選ぶ」ボタン
+$("#btnPickHand").onclick = () => {
+  if (state.hand.length && state.hand.every(i => handPicks.has(i))) handPicks.clear(); else state.hand.forEach(i => handPicks.add(i));
+  render();
+};
+$("#btnPointAll").onclick = () => {
+  const ids = (opp?.table || []).filter(t => !PILES.includes(t.zone)).map(t => t.id);
+  if (ids.length && ids.every(i => points.has(i))) ids.forEach(i => points.delete(i)); else ids.forEach(i => points.add(i));
+  schedulePublish(); render();
+};
 addEventListener("keydown", e => { if (e.key === "Escape" && tableSel.size) { tableSel.clear(); render(); } });
 
 // ---------- 墓地の一覧 ----------
@@ -1006,9 +1023,20 @@ function positionToolbar() {
   toolbar.style.top = (r.top - tr.height - 8 < 8 ? r.bottom + 8 : r.top - tr.height - 8) + "px";
 }
 function hideToolbar() { toolbar.style.display = "none"; }
-$("#tbPeek").onclick = e => { e.stopPropagation(); const t = selected && state.table[selected]; if (t) update(() => t.peek = !t.peek); };
-for (const [btn, fn] of [["#tbTop", toDeckTop], ["#tbBottom", toDeckBottom], ["#tbTemp", id => toTemp(id)]]) {
-  $(btn).onclick = e => { e.stopPropagation(); const id = selected; if (!id) return; selected = null; update(() => fn(id)); };
+// 操作の対象：まとめて選んでいるカードを操作したときは、選んでいるもの全部
+function targets(id) { return tableSel.has(id) && tableSel.size > 1 ? selIds() : [id]; }
+$("#tbPeek").onclick = e => {
+  e.stopPropagation(); const t = selected && state.table[selected]; if (!t) return;
+  const to = !t.peek;
+  update(() => targets(selected).forEach(i => { if (!state.table[i].faceUp) state.table[i].peek = to; }));
+};
+for (const [btn, fn, rev] of [["#tbTop", toDeckTop, true], ["#tbBottom", toDeckBottom], ["#tbTemp", id => toTemp(id)]]) {
+  $(btn).onclick = e => {
+    e.stopPropagation(); const id = selected; if (!id) return;
+    const ids = targets(id); selected = null;
+    if (ids.length > 1) tableSel.clear();
+    update(() => (rev ? ids.slice().reverse() : ids).forEach(fn));   // 山札の上へは、選んだ順の先頭がいちばん上になるように
+  };
 }
 // 手札のカードの右クリック（長押し）メニュー
 const handMenu = $("#handMenu");
@@ -1024,19 +1052,31 @@ function hideHandMenu() { handMenu.style.display = "none"; handMenuId = null; }
 document.addEventListener("pointerdown", e => { if (!handMenu.contains(e.target)) hideHandMenu(); }, true);
 handMenu.querySelectorAll("[data-hand]").forEach(b => b.onclick = () => {
   const id = handMenuId; hideHandMenu();
-  if (id && state.hand.includes(id)) update(() => ({ top: toDeckTop, bottom: toDeckBottom, temp: toTemp })[b.dataset.hand](id));
+  if (!id || !state.hand.includes(id)) return;
+  // 選んでいる手札のカードで操作したときは、選んでいるもの全部
+  const ids = handPicks.has(id) && handPicks.size > 1 ? state.hand.filter(i => handPicks.has(i)) : [id];
+  if (ids.length > 1) handPicks.clear();
+  const to = b.dataset.hand;
+  update(() => (to === "top" ? ids.slice().reverse() : ids).forEach({ top: toDeckTop, bottom: toDeckBottom, temp: toTemp }[to]));
 });
 // タップ／アンタップ。バトルゾーンで重ねたカードは山ごと
 function toggleTap(id) {
+  // 押したカードに合わせて、選んでいるもの全部（重ねた山は山ごと）を同じ向きにする
   const to = !state.table[id].tapped;
-  update(() => battleStack(id).forEach(i => state.table[i].tapped = to));
+  update(() => targets(id).flatMap(battleStack).forEach(i => state.table[i].tapped = to));
 }
 $("#tbTap").onclick = e => { e.stopPropagation(); if (selected) toggleTap(selected); };
 $("#tbFlip").onclick = e => {
   e.stopPropagation(); if (!selected) return;
   const t = state.table[selected];
-  // 両面カードは表面⇔裏面の画像を切り替える（スリーブの裏向きにはしない）
-  update(() => { if (isTwoSided(state.cards[selected]) && t.faceUp) t.side = t.side ? 0 : 1; else { t.faceUp = !t.faceUp; t.peek = false; } });
+  // 両面カードは表面⇔裏面の画像を切り替える（スリーブの裏向きにはしない）。選んでいるもの全部を同じ向きに
+  if (isTwoSided(state.cards[selected]) && t.faceUp) {
+    const side = t.side ? 0 : 1;
+    update(() => targets(selected).forEach(i => { if (isTwoSided(state.cards[i]) && state.table[i].faceUp) state.table[i].side = side; }));
+  } else {
+    const up = !t.faceUp;
+    update(() => targets(selected).forEach(i => { state.table[i].faceUp = up; state.table[i].peek = false; }));
+  }
 };
 document.addEventListener("pointerdown", e => { if (selected && !toolbar.contains(e.target)) { selected = null; render(); } });
 addEventListener("scroll", positionToolbar, { passive: true });
