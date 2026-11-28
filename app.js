@@ -14,13 +14,19 @@ const CFG = window.CARDGAME_CONFIG;
 const $ = s => document.querySelector(s);
 
 // 盤面の座標はカードの中心。自分側の半分の中で x:0〜1（左→右）, y:0〜1（中央線→自分の手前）
-const DECK_POS = { x: 0.92, y: 0.6 };
+const DECK_POS = { x: 0.91, y: 0.53 };
 const GUIDES = [
-  ["バトルゾーン", 0.02, 0.03, 0.98, 0.42],
-  ["シールド", 0.02, 0.46, 0.62, 0.74],
-  ["墓地", 0.66, 0.46, 0.82, 0.74],
-  ["マナゾーン", 0.02, 0.78, 0.98, 0.98],
+  { key: "battle", name: "バトルゾーン", r: [0.02, 0.03, 0.98, 0.34] },
+  { key: "shield", name: "シールド", r: [0.02, 0.37, 0.62, 0.65] },
+  { key: "grave", name: "墓地", r: [0.66, 0.37, 0.82, 0.65] },
+  { key: "mana", name: "マナゾーン", r: [0.02, 0.68, 0.98, 0.98] },
 ];
+// この3つの枠に置いたカードは吸いついて自動で並ぶ
+const SNAP = ["shield", "mana", "grave"];
+function zoneAt(x, y) {
+  const g = GUIDES.find(g => SNAP.includes(g.key) && x >= g.r[0] && x <= g.r[2] && y >= g.r[1] && y <= g.r[3]);
+  return g ? g.key : null;
+}
 
 let session = { room: null, seat: 0, name: "" };
 let sb = null, channel = null, publishTimer = null;
@@ -50,13 +56,18 @@ function takeOut(id) {
   const was = state.table[id]; delete state.table[id];
   return was;
 }
-function toTable(id, x, y) {
+function toTable(id, x, y, zone = null) {
   const fromDeck = state.deck.includes(id);
   const was = takeOut(id);
+  // 山札から出したカードは裏向き、手札から出したカードは表向き。
+  // 吸いつく枠に入れたときは、シールドは裏向き・マナと墓地は表向きにそろえる
+  let faceUp = was ? was.faceUp : !fromDeck;
+  if (zone === "shield") faceUp = false;
+  if (zone === "mana" || zone === "grave") faceUp = true;
   state.table[id] = {
-    x: clamp(x, 0.03, 0.97), y: clamp(y, 0.04, 0.96), z: ++state.zTop,
-    tapped: was ? was.tapped : false,
-    faceUp: was ? was.faceUp : !fromDeck,   // 山札から出したカードは裏向き、手札から出したカードは表向き
+    x: clamp(x, 0.03, 0.97), y: clamp(y, 0.04, 0.96), z: ++state.zTop, zone,
+    tapped: was && zone !== "grave" && zone !== "shield" ? was.tapped : false,
+    faceUp,
   };
 }
 function toHand(id) { takeOut(id); state.hand.push(id); }
@@ -87,7 +98,7 @@ function startGame(text) {
   state = emptyState();
   for (const c of list) { const id = newId(); state.cards[id] = c; state.deck.push(id); }
   shuffle(state.deck);
-  for (let i = 0; i < 5 && state.deck.length; i++) toTable(state.deck[0], 0.08 + i * 0.105, 0.6);
+  for (let i = 0; i < 5 && state.deck.length; i++) toTable(state.deck[0], 0.1, 0.52, "shield");
   for (let i = 0; i < 5 && state.deck.length; i++) toHand(state.deck[0]);
   selected = null; save(); render();
 }
@@ -97,7 +108,7 @@ function publicBoard() {
   return {
     name: session.name, deck: state.deck.length, hand: state.hand.length,
     table: Object.entries(state.table).map(([id, t]) => {
-      const pub = { id, x: t.x, y: t.y, z: t.z, tapped: t.tapped, faceUp: t.faceUp };
+      const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, tapped: t.tapped, faceUp: t.faceUp };
       return t.faceUp ? { ...pub, ...state.cards[id] } : pub;   // 裏向きのカードは名前を送らない
     }),
   };
@@ -165,13 +176,37 @@ function place(el, x, y, half) {
   el.style.left = x * half.clientWidth + "px";
   el.style.top = y * half.clientHeight + "px";
 }
-function guides(half, mirror) {
-  for (const [name, x0, y0, x1, y1] of GUIDES) {
-    const g = document.createElement("div"); g.className = "guide"; g.textContent = name;
+function guides(half, mirror, cards) {
+  for (const { key, name, r: [x0, y0, x1, y1] } of GUIDES) {
+    const g = document.createElement("div"); g.className = "guide"; g.dataset.key = key;
+    const n = cards.filter(c => c.zone === key).length;
+    g.textContent = SNAP.includes(key) ? `${name}（${n}枚）` : name;
     const [a, b, c, d] = mirror ? [1 - x1, 1 - y1, 1 - x0, 1 - y0] : [x0, y0, x1, y1];
     Object.assign(g.style, { left: a * 100 + "%", top: b * 100 + "%", width: (c - a) * 100 + "%", height: (d - b) * 100 + "%" });
     half.appendChild(g);
   }
+}
+// 吸いついたカードの並べ方。cards: [{id, zone, z, x, y}] → id ごとの {x, y, zi}
+function layout(cards, half) {
+  const W = half.clientWidth || 1, H = half.clientHeight || 1;
+  const cs = getComputedStyle(half);
+  const cw = parseFloat(cs.getPropertyValue("--cw")) || 60, ch = parseFloat(cs.getPropertyValue("--ch")) || 84;
+  const pos = {};
+  for (const c of cards) if (!SNAP.includes(c.zone)) pos[c.id] = { x: c.x, y: c.y, zi: 1000 + c.z };
+  for (const key of SNAP) {
+    const r = GUIDES.find(g => g.key === key).r;
+    const list = cards.filter(c => c.zone === key).sort((a, b) => a.z - b.z);
+    const cy = Math.max((r[1] + r[3]) / 2, r[3] - (ch / 2 + 6) / H);   // 枠の名前に重ならないよう下寄せ
+    const left = r[0] * W + 10 + cw / 2, avail = (r[2] - r[0]) * W - 20 - cw;
+    const want = key === "shield" ? cw + 12 : cw * 0.5;   // マナは半分重ねる
+    const step = list.length > 1 ? Math.min(want, avail / (list.length - 1)) : 0;
+    list.forEach((c, i) => {
+      if (key === "grave") pos[c.id] = { x: (r[0] + r[2]) / 2, y: cy, zi: 10 + i };   // 墓地は1つの山に重ねる
+      // マナは先に置いたカードを上にして、後のカードの右半分（文明・名前の側）が見えるようにする
+      else pos[c.id] = { x: (left + i * step) / W, y: cy, zi: key === "mana" ? 900 - i : 10 + i };
+    });
+  }
+  return pos;
 }
 function pileEl(count, label) {
   const p = document.createElement("div"); p.className = "pile";
@@ -186,14 +221,19 @@ function render() {
   table.style.setProperty("--half-h", clamp(table.clientWidth * 0.42, 250, 400) + "px");
 
   // 自分の場
-  const me = $("#myHalf"); me.innerHTML = ""; guides(me, false);
+  const me = $("#myHalf"); me.innerHTML = "";
+  const mine = Object.entries(state.table).map(([id, t]) => ({ id, ...t }));
+  guides(me, false, mine);
+  const myPos = layout(mine, me);
   const deck = pileEl(state.deck.length, "山札"); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
   bindDrag(deck, "deck");
   for (const [id, t] of Object.entries(state.table)) {
     const el = cardEl(state.cards[id], t.faceUp);
     el.classList.add("mine"); if (t.tapped) el.classList.add("tapped"); if (id === selected) el.classList.add("selected");
+    if (t.zone === "mana") el.classList.add("mana");
     if (id === draggingId) el.style.visibility = "hidden";
-    el.style.zIndex = t.z; el.dataset.id = id; place(el, t.x, t.y, me); me.appendChild(el);
+    const p = myPos[id];
+    el.style.zIndex = p.zi; el.dataset.id = id; place(el, p.x, p.y, me); me.appendChild(el);
     bindDrag(el, "table", id);
   }
 
@@ -206,13 +246,16 @@ function render() {
   }
 
   // 相手の場（上下左右を反転して表示）
-  const oh = $("#oppHalf"); oh.innerHTML = ""; guides(oh, true);
+  const oh = $("#oppHalf"); oh.innerHTML = ""; guides(oh, true, opp?.table || []);
   const ohand = $("#oppHand"); ohand.innerHTML = "";
   if (opp) {
     const od = pileEl(opp.deck, "相手の山札"); place(od, 1 - DECK_POS.x, 1 - DECK_POS.y, oh); oh.appendChild(od);
+    const oppPos = layout(opp.table, oh);
     for (const t of opp.table) {
       const el = cardEl(t, t.faceUp); if (t.tapped) el.classList.add("tapped");
-      el.style.zIndex = t.z; place(el, 1 - t.x, 1 - t.y, oh); oh.appendChild(el);
+      // 持ち主にとって逆さのマナは、向かいに座る相手からは正しい向きに見えるので回転しない
+      const p = oppPos[t.id];
+      el.style.zIndex = p.zi; place(el, 1 - p.x, 1 - p.y, oh); oh.appendChild(el);
     }
     for (let i = 0; i < opp.hand; i++) ohand.appendChild(cardEl({}, false));
     $("#oppLabel").textContent = `${opp.name || "相手"}の手札（${opp.hand}枚）`;
@@ -266,6 +309,9 @@ function highlightDrop(x, y) {
   const t = dropTarget(x, y);
   $("#handTray").classList.toggle("drop", t === "hand");
   $("#myDeck")?.classList.toggle("drop", t === "deck");
+  let zone = null;
+  if (t === "table") { const r = $("#myHalf").getBoundingClientRect(); zone = zoneAt((x - r.left) / r.width, (y - r.top) / r.height); }
+  document.querySelectorAll("#myHalf .guide").forEach(g => g.classList.toggle("hot", g.dataset.key === zone));
 }
 function drop(id, from, x, y) {
   const t = dropTarget(x, y);
@@ -273,7 +319,10 @@ function drop(id, from, x, y) {
   update(() => {
     if (t === "deck") toDeckTop(id);
     else if (t === "hand") toHand(id);
-    else { const r = $("#myHalf").getBoundingClientRect(); toTable(id, (x - r.left) / r.width, (y - r.top) / r.height); }
+    else {
+      const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height;
+      toTable(id, nx, ny, zoneAt(nx, ny));
+    }
     if (t !== "table" && selected === id) selected = null;
   });
 }
