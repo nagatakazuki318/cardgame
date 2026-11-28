@@ -18,15 +18,18 @@ const CFG = window.CARDGAME_CONFIG;
 const $ = s => document.querySelector(s);
 
 // 盤面の座標はカードの中心。自分側の半分の中で x:0〜1（左→右）, y:0〜1（中央線→自分の手前）
-const DECK_POS = { x: 0.745, y: 0.52 };   // シールドと墓地のあいだ
+const DECK_POS = { x: 0.765, y: 0.52 };   // 超次元と墓地のあいだ
 const GUIDES = [
   { key: "battle", name: "バトルゾーン", r: [0.008, 0.015, 0.992, 0.33] },
-  { key: "shield", name: "シールド", r: [0.008, 0.345, 0.66, 0.665] },
+  { key: "shield", name: "シールド", r: [0.008, 0.345, 0.585, 0.665] },
+  { key: "hyper", name: "超次元", r: [0.595, 0.345, 0.705, 0.665] },
   { key: "grave", name: "墓地", r: [0.83, 0.345, 0.992, 0.665] },
   { key: "mana", name: "マナゾーン", r: [0.008, 0.68, 0.992, 0.99] },
 ];
 // この3つの枠に置いたカードは吸いついて自動で並ぶ
-const SNAP = ["shield", "mana", "grave"];
+const SNAP = ["shield", "mana", "grave", "hyper"];
+const PILES = ["grave", "hyper"];   // 1つの山に重ねて、押すと一覧が開くゾーン
+const PILE_NAME = { grave: "墓地", hyper: "超次元ゾーン" };
 function zoneAt(x, y) {
   const g = GUIDES.find(g => SNAP.includes(g.key) && x >= g.r[0] && x <= g.r[2] && y >= g.r[1] && y <= g.r[3]);
   return g ? g.key : null;
@@ -68,10 +71,10 @@ function toTable(id, x, y, zone = null, slot = null) {
   // 吸いつく枠に入れたときは、シールドは裏向き・マナと墓地は表向きにそろえる
   let faceUp = was ? was.faceUp : !fromDeck;
   if (zone === "shield") faceUp = false;
-  if (zone === "mana" || zone === "grave") faceUp = true;
+  if (zone === "mana" || PILES.includes(zone)) faceUp = true;
   state.table[id] = {
     x: clamp(x, 0.03, 0.97), y: clamp(y, 0.04, 0.96), z: ++state.zTop, zone,
-    tapped: was && zone !== "grave" && zone !== "shield" ? was.tapped : false,
+    tapped: was && !PILES.includes(zone) && zone !== "shield" ? was.tapped : false,
     faceUp,
     // シールドは「どの山に重なっているか」を slot で持つ（1枚だけなら自分のID）
     slot: zone === "shield" ? (slot || id) : null,
@@ -238,7 +241,8 @@ function layout(cards, half) {
   const cs = getComputedStyle(half);
   const cw = parseFloat(cs.getPropertyValue("--cw")) || 60, ch = parseFloat(cs.getPropertyValue("--ch")) || 84;
   const pos = {};
-  for (const c of cards) if (!SNAP.includes(c.zone)) pos[c.id] = { x: c.x, y: c.y, zi: 1000 + c.z };
+  // バトルゾーン（自由に置いたカード）は、シールド・マナ・墓地・枠の名前より後ろに描く
+  cards.filter(c => !SNAP.includes(c.zone)).sort((a, b) => a.z - b.z).forEach((c, i) => pos[c.id] = { x: c.x, y: c.y, zi: 1 + i });
   for (const key of SNAP) {
     const r = GUIDES.find(g => g.key === key).r;
     const list = cards.filter(c => c.zone === key).sort((a, b) => a.z - b.z);
@@ -251,16 +255,16 @@ function layout(cards, half) {
       const extra = (Math.max(...stacks.map(s => s.cards.length)) - 1) * cw * 0.18;   // 重ねてずらした分も空ける
       const step = stacks.length > 1 ? Math.min(cw + 16 + extra, (avail - extra) / (stacks.length - 1)) : 0;
       stacks.forEach((s, i) => s.cards.forEach((c, j) => {
-        pos[c.id] = { x: (left + i * step + j * cw * 0.18) / W, y: cy - (j * ch * 0.06) / H, zi: 10 + i * 10 + j };
+        pos[c.id] = { x: (left + i * step + j * cw * 0.18) / W, y: cy - (j * ch * 0.06) / H, zi: 2000 + i * 10 + j };
       }));
       continue;
     }
     const want = key === "shield" ? cw + 12 : cw * 0.5;   // マナは半分重ねる
     const step = list.length > 1 ? Math.min(want, avail / (list.length - 1)) : 0;
     list.forEach((c, i) => {
-      if (key === "grave") pos[c.id] = { x: (r[0] + r[2]) / 2, y: cy, zi: 10 + i };   // 墓地は1つの山に重ねる
+      if (PILES.includes(key)) pos[c.id] = { x: (r[0] + r[2]) / 2, y: cy, zi: 2000 + i };   // 墓地・超次元は1つの山に重ねる
       // マナは先に置いたカードを上にして、後のカードの右半分（文明・名前の側）が見えるようにする
-      else pos[c.id] = { x: (left + i * step) / W, y: cy, zi: key === "mana" ? 900 - i : 10 + i };
+      else pos[c.id] = { x: (left + i * step) / W, y: cy, zi: key === "mana" ? 1900 - i : 2000 + i };
     });
   }
   return pos;
@@ -321,7 +325,7 @@ function render() {
       // 持ち主にとって逆さのマナは、向かいに座る相手からは正しい向きに見えるので回転しない
       const p = oppPos[t.id];
       el.style.zIndex = p.zi; place(el, 1 - p.x, 1 - p.y, oh); oh.appendChild(el);
-      if (t.zone === "grave") { el.style.cursor = "pointer"; el.addEventListener("click", () => openGrave("opp")); }
+      if (PILES.includes(t.zone)) { el.style.cursor = "pointer"; el.addEventListener("click", () => openGrave("opp", t.zone)); }
     }
     for (let i = 0; i < opp.hand; i++) ohand.appendChild(cardEl({}, false));
     $("#oppLabel").textContent = `${opp.name || "相手"}の手札（${opp.hand}枚）`;
@@ -432,7 +436,7 @@ function onClick(kind, id) {
     gravePick = gravePick === id ? null : id; renderGrave();
   } else if (kind === "table") {
     const zone = state.table[id]?.zone;
-    if (zone === "grave") { openGrave("me"); return; }   // 墓地は押すと一覧を開く
+    if (PILES.includes(zone)) { openGrave("me", zone); return; }   // 墓地・超次元は押すと一覧を開く
     // バトルゾーンとマナのカードはクリックでタップ／アンタップ
     if (!zone || zone === "mana") { selected = null; update(() => state.table[id].tapped = !state.table[id].tapped); return; }
     openCardMenu(id);   // シールドはクリックでメニュー
@@ -445,18 +449,19 @@ function openCardMenu(id) {
 }
 
 // ---------- 墓地の一覧 ----------
-let graveView = null, gravePick = null;   // graveView: "me" | "opp"
-function openGrave(side) { graveView = side; gravePick = null; $("#graveModal").classList.add("open"); renderGrave(); }
+let graveView = null, graveZone = "grave", gravePick = null;   // graveView: "me" | "opp"、graveZone: "grave" | "hyper"
+function openGrave(side, zone = "grave") { graveView = side; graveZone = zone; gravePick = null; $("#graveModal").classList.add("open"); renderGrave(); }
 function closeGrave() { graveView = null; gravePick = null; $("#graveModal").classList.remove("open"); }
 function renderGrave() {
   const mine = graveView === "me";
   // 上に乗っている（最後に置いた）カードから順に並べる
   const list = mine
-    ? Object.entries(state.table).filter(([, t]) => t.zone === "grave").sort((a, b) => b[1].z - a[1].z).map(([id, t]) => ({ id, ...state.cards[id], faceUp: true }))
-    : (opp?.table || []).filter(t => t.zone === "grave").sort((a, b) => b.z - a.z);
+    ? Object.entries(state.table).filter(([, t]) => t.zone === graveZone).sort((a, b) => b[1].z - a[1].z).map(([id, t]) => ({ id, ...state.cards[id], faceUp: true }))
+    : (opp?.table || []).filter(t => t.zone === graveZone).sort((a, b) => b.z - a.z);
   if (gravePick && !list.some(c => c.id === gravePick)) gravePick = null;
-  $("#graveTitle").textContent = `${mine ? "自分" : (opp?.name || "相手") + "さん"}の墓地（${list.length}枚）`;
-  $("#graveHint").textContent = list.length ? (mine ? "左が一番上です。ドラッグで盤面・手札・山札へ動かせます（押すと移動先のボタンも出ます）。" : "左が一番上です。") : "墓地にカードはありません。";
+  $("#graveTitle").textContent = `${mine ? "自分" : (opp?.name || "相手") + "さん"}の${PILE_NAME[graveZone]}（${list.length}枚）`;
+  document.querySelectorAll("#graveActions [data-to]").forEach(b => b.classList.toggle("hidden", b.dataset.to === graveZone));
+  $("#graveHint").textContent = list.length ? (mine ? "左が一番上です。ドラッグで盤面・手札・山札へ動かせます（押すと移動先のボタンも出ます）。" : "左が一番上です。") : `${PILE_NAME[graveZone]}にカードはありません。`;
   const box = $("#graveList"); box.innerHTML = "";
   for (const c of list) {
     const el = cardEl(c, c.faceUp);
@@ -475,6 +480,8 @@ const GRAVE_MOVES = {
   mana: id => toTable(id, 0.5, 0.83, "mana"),
   shield: id => toTable(id, 0.3, 0.5, "shield"),
   deckTop: id => toDeckTop(id),
+  grave: id => toTable(id, 0.75, 0.5, "grave"),
+  hyper: id => toTable(id, 0.65, 0.5, "hyper"),
 };
 document.querySelectorAll("#graveActions [data-to]").forEach(b => b.onclick = () => {
   const id = gravePick; if (!id) return;

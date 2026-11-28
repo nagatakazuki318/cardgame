@@ -20,7 +20,7 @@ button.primary { background: var(--accent); color: #1a1a1a; border-color: var(--
 .wrap { max-width: calc(var(--cw) * 12 + 32px); margin: 0 auto; padding: 8px 16px; display: flex; flex-direction: column; gap: 8px; }
 .hint { color: var(--muted); font-size: 12px; margin: 4px 0; }
 
-#table { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); touch-action: none; }
+#table { position: relative; z-index: 0; isolation: isolate; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); touch-action: none; }
 .half { position: relative; height: calc(var(--ch) * 3.9); }
 .half.opp { background: var(--felt-opp); border-bottom: 2px solid var(--accent); }
 .half.me { background: var(--felt); }
@@ -54,7 +54,7 @@ button.primary { background: var(--accent); color: #1a1a1a; border-color: var(--
 .card.selected { outline: 3px solid var(--accent); }
 .card.dragging { position: fixed !important; z-index: 100 !important; transform: translate(-50%, -50%) scale(1.08) !important;
   pointer-events: none; box-shadow: 0 8px 20px rgba(0,0,0,.5); transition: none; }
-.pile { cursor: pointer; z-index: 1; }
+.pile { cursor: pointer; z-index: 3000; }
 .pile .card { position: static; transform: none; }
 .pile .count { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   font-size: 18px; font-weight: bold; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
@@ -135,3 +135,4 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 .d-url-cell { display: flex; gap: 6px; align-items: center; }
 .d-thumb { width: 26px; height: 36px; object-fit: cover; border-radius: 3px; flex: 0 0 auto; }
 .d-del { padding: 4px 9px; }
+.guide { z-index: 1500; }   /* 枠の名前はバトルゾーンのカードより前 */
