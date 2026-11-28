@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>カードゲーム盤面</title>
+<style>
+  :root {
+    --bg: #14212b; --panel: #1d2f3d; --zone: #24394a; --border: #3a5a72;
+    --text: #e8f0f6; --muted: #9db3c4; --accent: #f2b134; --danger: #e5534b;
+    --card-w: 64px; --card-h: 90px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 14px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
+    background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 16px; margin: 0 12px 0 0; }
+  button { background: #2f4a5f; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+  button:hover { background: #3b5c75; }
+  button.primary { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: bold; }
+  button.danger { background: var(--danger); border-color: var(--danger); }
+  main { display: grid; grid-template-columns: 1fr 260px; gap: 10px; padding: 10px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } :root { --card-w: 52px; --card-h: 73px; } }
+  .board { display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; gap: 8px; }
+  .zone { background: var(--zone); border: 1px dashed var(--border); border-radius: 8px;
+    padding: 6px; min-height: calc(var(--card-h) + 34px); flex: 1; }
+  .zone.drag-over { border-color: var(--accent); background: #2c4659; }
+  .zone-title { font-size: 12px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+  .zone-title b { color: var(--text); }
+  .zone-title button { padding: 2px 6px; font-size: 11px; }
+  .cards { display: flex; flex-wrap: wrap; gap: 6px; min-height: var(--card-h); }
+  .pile { flex: 0 0 auto; width: calc(var(--card-w) + 60px); cursor: pointer; }
+  .pile .cards { justify-content: center; }
+  .card { width: var(--card-w); height: var(--card-h); border-radius: 6px; border: 2px solid #c9d6df;
+    background: #f7f3e8; color: #222; font-size: 11px; padding: 4px; overflow: hidden; word-break: break-all;
+    cursor: pointer; user-select: none; position: relative; transition: transform .15s; flex: 0 0 auto;
+    display: flex; flex-direction: column; justify-content: space-between; }
+  .card .civ { height: 6px; border-radius: 3px; }
+  .card .name { font-weight: bold; line-height: 1.2; }
+  .card .cost { position: absolute; top: 10px; right: 4px; background: #333; color: #fff; border-radius: 50%;
+    width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; font-size: 10px; }
+  .card.back { background: repeating-linear-gradient(45deg, #23468a, #23468a 6px, #1b3870 6px, #1b3870 12px);
+    border-color: #8fb0e6; color: transparent; }
+  .card.back::after { content: "裏"; color: #cfe0ff; position: absolute; inset: 0; display: flex;
+    align-items: center; justify-content: center; font-size: 16px; font-weight: bold; }
+  .card.tapped { transform: rotate(90deg); margin: 0 14px; }
+  .card.selected { outline: 3px solid var(--accent); }
+  .zone[data-zone="mana"] .card { transform: rotate(180deg); }
+  .zone[data-zone="mana"] .card.tapped { transform: rotate(270deg); }
+  .shield-num { position: absolute; bottom: 2px; left: 4px; color: #cfe0ff; font-size: 10px; z-index: 1; }
+  .count { font-size: 22px; font-weight: bold; text-align: center; color: var(--text); width: 100%; }
+  aside { display: flex; flex-direction: column; gap: 8px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+  .panel h2 { font-size: 13px; margin: 0 0 6px; color: var(--muted); }
+  #log { max-height: 300px; overflow-y: auto; font-size: 12px; line-height: 1.5; }
+  #log div { border-bottom: 1px solid #2a4152; padding: 1px 0; }
+  .btns { display: flex; flex-wrap: wrap; gap: 4px; }
+  /* menu */
+  #menu { position: fixed; z-index: 40; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px; display: none; flex-direction: column; gap: 3px; min-width: 170px;
+    box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+  #menu .title { font-weight: bold; padding: 2px 4px 6px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+  #menu button { text-align: left; }
+  #menu .sep { height: 1px; background: var(--border); margin: 3px 0; }
+  /* modal */
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 30; display: none;
+    align-items: center; justify-content: center; padding: 16px; }
+  .modal-bg.open { display: flex; }
+  .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px;
+    width: min(720px, 100%); max-height: 90vh; overflow-y: auto; }
+  .modal h3 { margin: 0 0 8px; }
+  textarea { width: 100%; height: 260px; background: #0f1a22; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px; font-family: monospace; font-size: 13px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🃏 カードゲーム盤面</h1>
+  <button class="primary" id="btnSetup">デッキ設定 / 新しいゲーム</button>
+  <button id="btnTurn">ターン開始（全アンタップ＋1ドロー）</button>
+  <button id="btnDraw">1枚ドロー</button>
+  <button id="btnUndo">元に戻す</button>
+</header>
+
+<main>
+  <div class="board">
+    <div class="zone" data-zone="battle">
+      <div class="zone-title"><span><b>バトルゾーン</b> <span data-count="battle"></span></span></div>
+      <div class="cards"></div>
+    </div>
+    <div class="row">
+      <div class="zone" data-zone="shield">
+        <div class="zone-title"><span><b>シールド</b> <span data-count="shield"></span></span>
+          <button data-act="breakShield">1枚ブレイク（手札へ）</button></div>
+        <div class="cards"></div>
+      </div>
+      <div class="zone pile" data-zone="deck">
+        <div class="zone-title"><span><b>山札</b></span></div>
+        <div class="cards"></div>
+      </div>
+      <div class="zone pile" data-zone="grave">
+        <div class="zone-title"><span><b>墓地</b></span></div>
+        <div class="cards"></div>
+      </div>
+    </div>
+    <div class="zone" data-zone="mana">
+      <div class="zone-title"><span><b>マナゾーン</b> <span data-count="mana"></span></span>
+        <button data-act="untapMana">マナ全アンタップ</button></div>
+      <div class="cards"></div>
+    </div>
+    <div class="zone" data-zone="hand">
+      <div class="zone-title"><span><b>手札</b> <span data-count="hand"></span></span></div>
+      <div class="cards"></div>
+    </div>
+  </div>
+
+  <aside>
+    <div class="panel">
+      <h2>山札の操作</h2>
+      <div class="btns">
+        <button data-act="shuffle">シャッフル</button>
+        <button data-act="viewDeck">山札を見る</button>
+        <button data-act="topTo:grave">上→墓地</button>
+        <button data-act="topTo:mana">上→マナ</button>
+        <button data-act="topTo:shield">上→シールド</button>
+        <button data-act="topTo:battle">上→バトル</button>
+        <button data-act="revealTop">上を公開</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>使い方</h2>
+      <div class="hint" style="margin:0">
+        ・カードをクリック → メニューで「表/裏」「タップ」「墓地へ」などを選択<br>
+        ・カードはドラッグで別ゾーンへ移動できます<br>
+        ・ダブルクリックでタップ/アンタップ<br>
+        ・山札・墓地をクリックで中身を一覧表示<br>
+        ・盤面は自動保存されます
+      </div>
+    </div>
+    <div class="panel">
+      <h2>ログ</h2>
+      <div id="log"></div>
+    </div>
+  </aside>
+</main>
+
+<div id="menu"></div>
+
+<div class="modal-bg" id="setupModal">
+  <div class="modal">
+    <h3>デッキ設定</h3>
+    <div class="hint">1行に「枚数 カード名」または「カード名」を書きます。<br>
+      「カード名 / コスト / 文明」の形でコストと文明（火・水・自然・光・闇）も書けます。例: <code>4 ボルカニック・ドラゴン / 5 / 火</code></div>
+    <textarea id="deckText"></textarea>
+    <div class="hint" id="deckCount"></div>
+    <div class="btns" style="justify-content:flex-end">
+      <button id="btnCancelSetup">キャンセル</button>
+      <button class="primary" id="btnStart">シャッフルしてゲーム開始（シールド5枚・手札5枚）</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="listModal">
+  <div class="modal">
+    <h3 id="listTitle"></h3>
+    <div class="hint">カードをクリックすると移動メニューが出ます。</div>
+    <div class="cards" id="listCards"></div>
+    <div class="btns" style="justify-content:flex-end; margin-top:10px">
+      <button id="btnCloseList">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const ZONES = { deck: "山札", hand: "手札", battle: "バトルゾーン", mana: "マナゾーン", shield: "シールド", grave: "墓地" };
+const CIV = { 火: "#e5534b", 水: "#3b8fe0", 自然: "#3fae55", 光: "#e8c840", 闇: "#6b4f8a" };
+const SAVE_KEY = "cardgame-board-v1";
+const SAMPLE_DECK = `4 火炎のドラゴン兵 / 2 / 火
+4 疾風のブレイザー / 3 / 火
+4 灼熱ドラゴン王 / 6 / 火
+4 深海のスパイ / 2 / 水
+4 アクア・サーファー風 / 5 / 水
+4 波紋のエンジニア / 3 / 水
+4 森の大地ゴーレム / 4 / 自然
+4 マナ育ての精霊 / 2 / 自然
+4 光の守護者 / 3 / 光
+4 闇の暗殺者 / 4 / 闇`;
+
+let state = { cards: {}, zones: { deck: [], hand: [], battle: [], mana: [], shield: [], grave: [] }, log: [] };
+let history = [];
+let nextId = 1;
+
+// ---------- state helpers ----------
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ state, nextId })); } catch (e) {} }
+function load() {
+  try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (d && d.state) { state = d.state; nextId = d.nextId; return true; } } catch (e) {}
+  return false;
+}
+function snapshot() { history.push(JSON.stringify(state)); if (history.length > 100) history.shift(); }
+function undo() {
+  if (!history.length) return;
+  state = JSON.parse(history.pop()); save(); render();
+}
+function log(msg) { state.log.unshift(msg); state.log = state.log.slice(0, 200); }
+function zoneOf(id) { return Object.keys(state.zones).find(z => state.zones[z].includes(id)); }
+function label(id) { const c = state.cards[id]; return c.faceUp ? `「${c.name}」` : "裏向きのカード"; }
+function shuffleArr(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } }
+
+// Default facing per zone (shield & deck face down, others face up)
+function defaultFace(zone) { return !(zone === "deck" || zone === "shield"); }
+
+function moveCard(id, to, { pos = "end", keepFace = false } = {}) {
+  const from = zoneOf(id);
+  const arr = state.zones[from];
+  arr.splice(arr.indexOf(id), 1);
+  const c = state.cards[id];
+  const wasLabel = label(id);
+  if (!keepFace) c.faceUp = defaultFace(to);
+  if (to !== "battle" && to !== "mana") c.tapped = false;
+  if (pos === "top") state.zones[to].unshift(id); else state.zones[to].push(id);
+  const where = to === "deck" ? `山札の${pos === "top" ? "上" : "下"}` : ZONES[to];
+  const shown = (from === "deck" || from === "hand" || from === "shield") && !c.faceUp ? wasLabel : label(id);
+  log(`${ZONES[from]}の${shown}を${where}へ`);
+}
+
+// ---------- actions ----------
+function act(fn) { snapshot(); fn(); save(); render(); }
+
+function draw(n = 1) {
+  act(() => {
+    for (let i = 0; i < n; i++) {
+      const id = state.zones.deck[0];
+      if (!id) { log("⚠ 山札がありません"); break; }
+      moveCard(id, "hand");
+    }
+  });
+}
+
+function parseDeck(text) {
+  const list = [];
+  for (let line of text.split("\n")) {
+    line = line.trim(); if (!line || line.startsWith("#")) continue;
+    let count = 1;
+    const m = line.match(/^(\d+)\s*[x×]?\s+(.+)$/) || line.match(/^(.+?)\s*[x×]\s*(\d+)$/);
+    if (m) { if (/^\d+$/.test(m[1])) { count = +m[1]; line = m[2]; } else { line = m[1]; count = +m[2]; } }
+    const [name, cost, civ] = line.split("/").map(s => s.trim());
+    for (let i = 0; i < count; i++) list.push({ name, cost: cost || "", civ: civ || "" });
+  }
+  return list;
+}
+
+function startGame(text) {
+  const list = parseDeck(text);
+  if (!list.length) { alert("デッキが空です"); return; }
+  try { localStorage.setItem(SAVE_KEY + "-deck", text); } catch (e) {}
+  snapshot();
+  state = { cards: {}, zones: { deck: [], hand: [], battle: [], mana: [], shield: [], grave: [] }, log: [] };
+  for (const c of list) { const id = "c" + nextId++; state.cards[id] = { ...c, id, faceUp: false, tapped: false }; state.zones.deck.push(id); }
+  shuffleArr(state.zones.deck);
+  log(`ゲーム開始（デッキ${list.length}枚）`);
+  for (let i = 0; i < 5 && state.zones.deck.length; i++) moveCard(state.zones.deck[0], "shield");
+  for (let i = 0; i < 5 && state.zones.deck.length; i++) moveCard(state.zones.deck[0], "hand");
+  save(); render();
+}
+
+const ACTIONS = {
+  shuffle: () => act(() => { shuffleArr(state.zones.deck); log("山札をシャッフル"); }),
+  viewDeck: () => openList("deck"),
+  revealTop: () => {
+    const id = state.zones.deck[0]; if (!id) return;
+    act(() => { state.cards[id].faceUp = !state.cards[id].faceUp; log(state.cards[id].faceUp ? `山札の上を公開: 「${state.cards[id].name}」` : "山札の上を裏向きに戻した"); });
+  },
+  untapMana: () => act(() => { state.zones.mana.forEach(id => state.cards[id].tapped = false); log("マナを全てアンタップ"); }),
+  breakShield: () => {
+    const id = state.zones.shield[state.zones.shield.length - 1]; if (!id) return;
+    act(() => moveCard(id, "hand"));
+  },
+};
+function runAct(name) {
+  if (name.startsWith("topTo:")) {
+    const to = name.split(":")[1]; const id = state.zones.deck[0];
+    if (!id) return;
+    act(() => moveCard(id, to));
+  } else ACTIONS[name]?.();
+}
+
+function turnStart() {
+  act(() => {
+    [...state.zones.battle, ...state.zones.mana].forEach(id => state.cards[id].tapped = false);
+    log("―― ターン開始：全てアンタップ ――");
+    const id = state.zones.deck[0];
+    if (id) moveCard(id, "hand"); else log("⚠ 山札がありません");
+  });
+}
+
+// ---------- rendering ----------
+function cardEl(id, { inList = false, pile = null } = {}) {
+  const c = state.cards[id];
+  const el = document.createElement("div");
+  el.className = "card" + (c.faceUp ? "" : " back") + (c.tapped && !inList ? " tapped" : "");
+  el.dataset.id = id;
+  el.draggable = true;
+  if (c.faceUp || inList) {
+    el.classList.remove("back");
+    el.innerHTML = `<div class="civ" style="background:${CIV[c.civ] || "#999"}"></div>
+      <div class="name"></div>${c.cost ? `<div class="cost">${c.cost}</div>` : ""}<div></div>`;
+    el.querySelector(".name").textContent = c.name;
+    if (inList && !c.faceUp) el.style.opacity = ".85";
+  }
+  el.addEventListener("click", e => { e.stopPropagation(); hideMenu(); if (pile) openList(pile); else openMenu(id, e.clientX, e.clientY); });
+  el.addEventListener("dblclick", e => { e.stopPropagation(); hideMenu(); toggleTap(id); });
+  el.addEventListener("dragstart", e => { e.dataTransfer.setData("text/plain", id); hideMenu(); });
+  return el;
+}
+
+function render() {
+  for (const zoneEl of document.querySelectorAll(".board .zone")) {
+    const z = zoneEl.dataset.zone;
+    const box = zoneEl.querySelector(".cards");
+    box.innerHTML = "";
+    const ids = state.zones[z];
+    if (z === "deck" || z === "grave") {
+      if (ids.length) {
+        const top = z === "deck" ? ids[0] : ids[ids.length - 1];
+        box.appendChild(cardEl(top, { pile: z }));
+      }
+      const cnt = document.createElement("div"); cnt.className = "count"; cnt.textContent = ids.length + "枚";
+      box.appendChild(cnt);
+    } else {
+      ids.forEach((id, i) => {
+        const el = cardEl(id);
+        if (z === "shield") { const n = document.createElement("span"); n.className = "shield-num"; n.textContent = i + 1; el.appendChild(n); }
+        box.appendChild(el);
+      });
+    }
+    const cEl = document.querySelector(`[data-count="${z}"]`);
+    if (cEl) {
+      if (z === "mana") { const un = ids.filter(id => !state.cards[id].tapped).length; cEl.textContent = `(${ids.length}枚 / 使用可能 ${un})`; }
+      else cEl.textContent = `(${ids.length}枚)`;
+    }
+  }
+  document.getElementById("log").innerHTML = state.log.map(l => `<div>${escapeHtml(l)}</div>`).join("");
+  if (listZone) renderList();
+}
+function escapeHtml(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+// ---------- card menu ----------
+const menu = document.getElementById("menu");
+function toggleTap(id) {
+  const z = zoneOf(id); if (z !== "battle" && z !== "mana") return;
+  act(() => { const c = state.cards[id]; c.tapped = !c.tapped; log(`${label(id)}を${c.tapped ? "タップ" : "アンタップ"}`); });
+}
+function openMenu(id, x, y) {
+  const c = state.cards[id]; const z = zoneOf(id);
+  menu.innerHTML = "";
+  const title = document.createElement("div"); title.className = "title";
+  title.textContent = `${c.name}（${ZONES[z]}）`; menu.appendChild(title);
+  const add = (text, fn, cls) => { const b = document.createElement("button"); b.textContent = text; if (cls) b.className = cls;
+    b.onclick = e => { e.stopPropagation(); hideMenu(); fn(); }; menu.appendChild(b); };
+  const sep = () => { const s = document.createElement("div"); s.className = "sep"; menu.appendChild(s); };
+
+  add(c.faceUp ? "🔄 裏向きにする" : "🔄 表向きにする", () => act(() => { c.faceUp = !c.faceUp; log(`${ZONES[z]}の「${c.name}」を${c.faceUp ? "表" : "裏"}向きに`); }));
+  if (z === "battle" || z === "mana") add(c.tapped ? "↩ アンタップ" : "↪ タップ", () => toggleTap(id));
+  sep();
+  const dests = [["hand", "✋ 手札へ"], ["battle", "⚔ バトルゾーンへ"], ["mana", "💎 マナゾーンへ"], ["shield", "🛡 シールドへ"], ["grave", "🪦 墓地へ"]];
+  for (const [d, t] of dests) if (d !== z) add(t, () => act(() => moveCard(id, d)), d === "grave" ? "danger" : "");
+  add("📚 山札の上へ", () => act(() => moveCard(id, "deck", { pos: "top" })));
+  add("📚 山札の下へ", () => act(() => moveCard(id, "deck", { pos: "bottom" })));
+  menu.style.display = "flex";
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(x, innerWidth - r.width - 8) + "px";
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
+}
+function hideMenu() { menu.style.display = "none"; }
+document.addEventListener("click", hideMenu);
+
+// ---------- drag & drop ----------
+for (const zoneEl of document.querySelectorAll(".board .zone")) {
+  zoneEl.addEventListener("dragover", e => { e.preventDefault(); zoneEl.classList.add("drag-over"); });
+  zoneEl.addEventListener("dragleave", () => zoneEl.classList.remove("drag-over"));
+  zoneEl.addEventListener("drop", e => {
+    e.preventDefault(); zoneEl.classList.remove("drag-over");
+    const id = e.dataTransfer.getData("text/plain"); const to = zoneEl.dataset.zone;
+    if (!state.cards[id] || zoneOf(id) === to) return;
+    act(() => moveCard(id, to, { pos: to === "deck" ? "top" : "end" }));
+  });
+  if (zoneEl.dataset.zone === "grave") zoneEl.addEventListener("click", () => openList("grave"));
+  if (zoneEl.dataset.zone === "deck") zoneEl.addEventListener("click", () => openList("deck"));
+}
+
+// ---------- list modal (deck / grave) ----------
+let listZone = null;
+const listModal = document.getElementById("listModal");
+function openList(z) { listZone = z; listModal.classList.add("open"); renderList(); }
+function renderList() {
+  const ids = state.zones[listZone];
+  document.getElementById("listTitle").textContent = `${ZONES[listZone]}（${ids.length}枚）${listZone === "deck" ? " ― 左が一番上" : " ― 右が最新"}`;
+  const box = document.getElementById("listCards"); box.innerHTML = "";
+  ids.forEach(id => box.appendChild(cardEl(id, { inList: true })));
+}
+document.getElementById("btnCloseList").onclick = () => {
+  listModal.classList.remove("open");
+  if (listZone === "deck") { snapshot(); shuffleArr(state.zones.deck); state.zones.deck.forEach(id => state.cards[id].faceUp = false);
+    log("山札を見終わったのでシャッフル"); save(); render(); }
+  listZone = null;
+};
+
+// ---------- setup ----------
+const setupModal = document.getElementById("setupModal");
+const deckText = document.getElementById("deckText");
+function updateCount() { document.getElementById("deckCount").textContent = `合計 ${parseDeck(deckText.value).length} 枚`; }
+document.getElementById("btnSetup").onclick = () => {
+  let t = null; try { t = localStorage.getItem(SAVE_KEY + "-deck"); } catch (e) {}
+  deckText.value = t || SAMPLE_DECK; updateCount(); setupModal.classList.add("open");
+};
+deckText.addEventListener("input", updateCount);
+document.getElementById("btnCancelSetup").onclick = () => setupModal.classList.remove("open");
+document.getElementById("btnStart").onclick = () => { setupModal.classList.remove("open"); startGame(deckText.value); };
+document.getElementById("btnTurn").onclick = turnStart;
+document.getElementById("btnDraw").onclick = () => draw(1);
+document.getElementById("btnUndo").onclick = undo;
+document.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); runAct(b.dataset.act); }));
+document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); undo(); } });
+
+if (!load()) startGame(SAMPLE_DECK); else render();
+</script>
+</body>
+</html>
