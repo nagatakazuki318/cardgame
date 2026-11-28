@@ -9,10 +9,8 @@
 <body>
 <header>
   <h1>🃏 カードゲーム盤面</h1>
-  <button class="primary" id="btnSetup">デッキ設定 / 新しいゲーム</button>
-  <button id="btnTurn">ターン開始（全アンタップ＋1ドロー）</button>
-  <button id="btnDraw">1枚ドロー</button>
-  <button id="btnUndo">元に戻す</button>
+  <button id="btnSetup">デッキ設定</button>
+  <button id="btnShuffle">山札をシャッフル</button>
   <div class="room-info" id="roomInfo">
     <span id="roomLabel"></span>
     <span class="dot" id="oppDot"></span><span id="oppStatus"></span>
@@ -21,104 +19,28 @@
   </div>
 </header>
 
-<main>
-  <div class="board">
-    <!-- 相手の盤面 -->
-    <div class="opp" id="oppArea">
-      <div class="side-label" id="oppName">相手</div>
-      <div class="zone" data-side="opp" data-zone="hand">
-        <div class="zone-title"><span><b>相手の手札</b> <span data-count="opp-hand"></span></span>
-          <button data-oppact="randomDiscard">ランダムに1枚捨てさせる</button></div>
-        <div class="cards"></div>
-      </div>
-      <div class="zone" data-side="opp" data-zone="mana">
-        <div class="zone-title"><span><b>相手のマナ</b> <span data-count="opp-mana"></span></span></div>
-        <div class="cards"></div>
-      </div>
-      <div class="row">
-        <div class="zone" data-side="opp" data-zone="shield">
-          <div class="zone-title"><span><b>相手のシールド</b> <span data-count="opp-shield"></span></span></div>
-          <div class="cards"></div>
-        </div>
-        <div class="zone pile" data-side="opp" data-zone="deck">
-          <div class="zone-title"><span><b>山札</b></span></div>
-          <div class="cards"></div>
-        </div>
-        <div class="zone pile" data-side="opp" data-zone="grave">
-          <div class="zone-title"><span><b>墓地</b></span></div>
-          <div class="cards"></div>
-        </div>
-      </div>
-      <div class="zone" data-side="opp" data-zone="battle">
-        <div class="zone-title"><span><b>相手のバトルゾーン</b> <span data-count="opp-battle"></span></span></div>
-        <div class="cards"></div>
-      </div>
-      <div class="divider"></div>
-    </div>
-
-    <!-- 自分の盤面 -->
-    <div class="side-label" id="myName">自分</div>
-    <div class="zone" data-side="me" data-zone="battle">
-      <div class="zone-title"><span><b>バトルゾーン</b> <span data-count="battle"></span></span></div>
-      <div class="cards"></div>
-    </div>
-    <div class="row">
-      <div class="zone" data-side="me" data-zone="shield">
-        <div class="zone-title"><span><b>シールド</b> <span data-count="shield"></span></span>
-          <button data-act="breakShield">1枚ブレイク（手札へ）</button></div>
-        <div class="cards"></div>
-      </div>
-      <div class="zone pile" data-side="me" data-zone="deck">
-        <div class="zone-title"><span><b>山札</b></span></div>
-        <div class="cards"></div>
-      </div>
-      <div class="zone pile" data-side="me" data-zone="grave">
-        <div class="zone-title"><span><b>墓地</b></span></div>
-        <div class="cards"></div>
-      </div>
-    </div>
-    <div class="zone" data-side="me" data-zone="mana">
-      <div class="zone-title"><span><b>マナゾーン</b> <span data-count="mana"></span></span>
-        <button data-act="untapMana">マナ全アンタップ</button></div>
-      <div class="cards"></div>
-    </div>
-    <div class="zone" data-side="me" data-zone="hand">
-      <div class="zone-title"><span><b>手札</b> <span data-count="hand"></span></span></div>
-      <div class="cards"></div>
-    </div>
+<div class="wrap">
+  <div class="tray opp-tray" id="oppTray">
+    <span class="tray-label" id="oppLabel">相手の手札</span>
+    <div class="tray-cards" id="oppHand"></div>
   </div>
 
-  <aside>
-    <div class="panel">
-      <h2>山札の操作</h2>
-      <div class="btns">
-        <button data-act="shuffle">シャッフル</button>
-        <button data-act="viewDeck">山札を見る</button>
-        <button data-act="topTo:grave">上→墓地</button>
-        <button data-act="topTo:mana">上→マナ</button>
-        <button data-act="topTo:shield">上→シールド</button>
-        <button data-act="topTo:battle">上→バトル</button>
-        <button data-act="revealTop">上を公開</button>
-      </div>
-    </div>
-    <div class="panel">
-      <h2>使い方</h2>
-      <div class="hint" style="margin:0">
-        ・カードをクリック → メニューで「表/裏」「タップ」「墓地へ」などを選択<br>
-        ・自分のカードはドラッグで別ゾーンへ移動できます<br>
-        ・ダブルクリックでタップ/アンタップ<br>
-        ・相手のカードをクリックすると「破壊」「バウンス」「シールドブレイク」などを相手の盤面に反映できます<br>
-        ・山札・墓地をクリックで中身を一覧表示
-      </div>
-    </div>
-    <div class="panel">
-      <h2>ログ</h2>
-      <div id="log"></div>
-    </div>
-  </aside>
-</main>
+  <div id="table">
+    <div class="half opp" id="oppHalf"></div>
+    <div class="half me" id="myHalf"></div>
+  </div>
 
-<div id="menu"></div>
+  <div class="tray" id="handTray">
+    <span class="tray-label">手札（自分だけに見えます）</span>
+    <div class="tray-cards" id="hand"></div>
+  </div>
+  <div class="hint">カードはドラッグで自由に動かせます。場のカードをクリックすると「タップ」「裏返す」が出ます。山札はクリックで1枚引けます。</div>
+</div>
+
+<div id="toolbar">
+  <button id="tbTap">タップ</button>
+  <button id="tbFlip">裏返す</button>
+</div>
 <div class="toast" id="toast"></div>
 
 <div class="modal-bg" id="lobbyModal">
@@ -128,7 +50,7 @@
     <input type="text" id="inName" maxlength="20" placeholder="プレイヤー">
     <label for="inRoom">ルームコード（相手と同じコードを入れます）</label>
     <input type="text" id="inRoom" maxlength="40">
-    <div class="hint">英数字・ハイフン・アンダーバーが使えます。部屋を作ったら「招待リンクをコピー」で相手に送ってください。</div>
+    <div class="hint">入室したら「招待リンクをコピー」で相手に送ってください。</div>
     <div class="btns" style="margin-top:10px">
       <button class="primary" data-seat="1">プレイヤー1で入室</button>
       <button class="primary" data-seat="2">プレイヤー2で入室</button>
@@ -141,24 +63,13 @@
 <div class="modal-bg" id="setupModal">
   <div class="modal">
     <h3>デッキ設定</h3>
-    <div class="hint">1行に「枚数 カード名」または「カード名」を書きます。<br>
-      「カード名 / コスト / 文明」の形でコストと文明（火・水・自然・光・闇）も書けます。例: <code>4 ボルカニック・ドラゴン / 5 / 火</code></div>
+    <div class="hint">1行に「枚数 カード名」を書きます。「カード名 / コスト / 文明」でコストと文明（火・水・自然・光・闇）も書けます。<br>
+      開始するとシャッフルして、シールド5枚（裏向き）と手札5枚を配ります。</div>
     <textarea id="deckText"></textarea>
     <div class="hint" id="deckCount"></div>
     <div class="btns" style="justify-content:flex-end">
       <button id="btnCancelSetup">キャンセル</button>
-      <button class="primary" id="btnStart">シャッフルしてゲーム開始（シールド5枚・手札5枚）</button>
-    </div>
-  </div>
-</div>
-
-<div class="modal-bg" id="listModal">
-  <div class="modal">
-    <h3 id="listTitle"></h3>
-    <div class="hint">カードをクリックすると移動メニューが出ます。</div>
-    <div class="cards" id="listCards"></div>
-    <div class="btns" style="justify-content:flex-end; margin-top:10px">
-      <button id="btnCloseList">閉じる</button>
+      <button class="primary" id="btnStart">ゲーム開始</button>
     </div>
   </div>
 </div>
