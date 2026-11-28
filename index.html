@@ -153,6 +153,7 @@
   <button data-deck="draw">1枚引く</button>
   <button data-deck="peek">上から何枚か見る…</button>
   <button data-deck="peekBottom">下から何枚か見る…</button>
+  <button data-deck="peekAll">山札を全部見る</button>
   <button data-deck="shuffle">シャッフル</button>
   <div class="sep"></div>
   <button data-deck="mana">上から1枚をマナへ</button>
@@ -166,7 +167,7 @@
     <h3 id="pcTitle">山札の上から何枚見ますか？</h3>
     <div class="btns" style="align-items:center; justify-content:center; margin:12px 0">
       <button id="pcMinus">−</button>
-      <input type="number" id="pcN" min="1" max="20" value="3" style="width:70px; text-align:center; font-size:18px; background:#0f1a22; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px">
+      <input type="number" id="pcN" min="1" value="3" style="width:70px; text-align:center; font-size:18px; background:#0f1a22; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px">
       <button id="pcPlus">＋</button> 枚
     </div>
     <div class="btns" style="justify-content:flex-end">
@@ -200,6 +201,7 @@
       <button data-rest="top">山札の上へ（この順）</button>
       <button data-rest="bottom">山札の下へ（この順）</button>
       <button data-rest="grave">墓地へ</button>
+      <button data-rest="shuffle">シャッフルして山札に戻す</button>
     </div>
   </div>
 </div>
