@@ -513,7 +513,8 @@ function cardUnder(x, y, exceptId, zone) {
 }
 const shieldUnder = (x, y, exceptId) => cardUnder(x, y, exceptId, "shield");
 // 山札の上半分に落とすと山札の上へ、下半分なら山札の下へ
-function deckSide(y, sel = "#myDeck") { const r = $(sel).getBoundingClientRect(); return y > r.top + r.height / 2 ? "bottom" : "top"; }
+// 山札（GR）の下 1/3 に落としたときだけ「下へ」、それ以外は「上へ」（上に戻すことの方が多いため）
+function deckSide(y, sel = "#myDeck") { const r = $(sel).getBoundingClientRect(); return y > r.top + r.height * 0.67 ? "bottom" : "top"; }
 function highlightDrop(x, y) {
   const t = dropTarget(x, y);
   $("#handTray").classList.toggle("drop", t === "hand");
@@ -537,6 +538,7 @@ function drop(id, from, x, y) {
     if (t === "deck") { if (deckSide(y) === "bottom") toDeckBottom(id); else toDeckTop(id); }
     else if (t === "gr") { takeOut(id); if (deckSide(y, "#myGr") === "bottom") state.gr.push(id); else state.gr.unshift(id); }
     else if (t === "hand") toHand(id);
+    if (t === "deck" || t === "gr") toast(`${t === "gr" ? "GRゾーン" : "山札"}の${deckSide(y, t === "gr" ? "#myGr" : "#myDeck") === "bottom" ? "下" : "上"}に置きました`);
     else {
       const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height;
       const zone = zoneAt(nx, ny), base = zone === "shield" || !zone ? cardUnder(x, y, id, zone) : null;
