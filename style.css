@@ -197,3 +197,11 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 .import-item input { width: 56px; background: #0f1a22; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px; text-align: center; }
 /* GRのカードは別の裏面（標準は白い裏面） */
 .card.back.gr-back { background: var(--back-gr, var(--back-default)); background-size: cover; background-position: center; }
+/* まとめて選ぶ */
+.card.multi-sel { outline: 3px solid #7ee07e; outline-offset: 1px; box-shadow: 0 0 12px rgba(126,224,126,.8); }
+.rubber { position: fixed; z-index: 65; border: 2px dashed #7ee07e; background: rgba(126,224,126,.12); pointer-events: none; }
+#selBar { align-items: center; background: rgba(126,224,126,.12); border-left: 4px solid #7ee07e; border-radius: 6px; padding: 4px 8px; }
+#selBar button { padding: 3px 8px; font-size: 12px; }
+.card.dragging[data-count]::after { content: attr(data-count); position: absolute; top: -10px; right: -10px; background: #7ee07e; color: #12301a; font-weight: bold; font-size: 12px;
+  border-radius: 999px; padding: 2px 7px; z-index: 5; }
+.card.dragging { overflow: visible; }

@@ -289,7 +289,7 @@ function layout(cards, half) {
   const cw = parseFloat(cs.getPropertyValue("--cw")) || 60, ch = parseFloat(cs.getPropertyValue("--ch")) || 84;
   const pos = {};
   // バトルゾーン（自由に置いたカード）は、シールド・マナ・墓地・枠の名前より後ろに描く
-  // 重ねたカード（bslot が同じ）は、いちばん下のカードの位置から少しずつ下にずらして、下のカードの名前が見えるようにする
+  // 重ねたカード（bslot が同じ）は、上のカードほど少し上にずらして置く（下のカードの下側が見える）
   const groups = new Map();
   for (const c of cards.filter(c => !SNAP.includes(c.zone)).sort((a, b) => a.z - b.z)) {
     const k = c.bslot || c.id;
@@ -300,7 +300,7 @@ function layout(cards, half) {
   for (const [k, members] of groups) {
     const anchor = members.find(m => m.id === k) || members[0];
     const rest = members.filter(m => m !== anchor);
-    [anchor, ...rest].forEach((c, j) => pos[c.id] = { x: anchor.x + (j * cw * 0.06) / W, y: anchor.y + (j * ch * 0.24) / H, zi: zi++ });
+    [anchor, ...rest].forEach((c, j) => pos[c.id] = { x: anchor.x + (j * cw * 0.06) / W, y: anchor.y - (j * ch * 0.14) / H, zi: zi++ });
   }
   for (const key of SNAP) {
     const r = GUIDES.find(g => g.key === key).r;
@@ -360,7 +360,8 @@ function render() {
   const mine = Object.entries(state.table).map(([id, t]) => ({ id, ...t }));
   const myGrOn = state.gr.length > 0 || hasGr();
   guides(me, false, mine, myGrOn);
-  const myPos = layout(mine, me);
+  const myPos = layout(mine, me); lastMyPos = myPos;
+  for (const id of [...tableSel]) if (!state.table[id]) tableSel.delete(id);
   const deck = pileEl(state.deck.length, "山札"); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
   bindDrag(deck, "deck");
   if (myGrOn) {
@@ -372,6 +373,7 @@ function render() {
     if (!t.faceUp && t.peek) el.classList.add("self-peek");   // 自分だけ見ている（相手には裏向き）
     if (t.zone === "temp") el.classList.add("big");
     el.classList.add("mine"); if (t.tapped) el.classList.add("tapped"); if (id === selected) el.classList.add("selected");
+    if (tableSel.has(id)) el.classList.add("multi-sel");
     if (opp?.points?.includes(id)) el.classList.add("pointed-by-opp");   // 相手がこのカードを選択している
     if (t.zone === "mana") el.classList.add("mana");
     if (id === draggingId) el.style.visibility = "hidden";
@@ -438,6 +440,7 @@ function render() {
   }
   renderStatus();
   renderPointBar();
+  renderSelBar();
   if (session.room) { checkRpsIncoming(); renderRps(); }
   positionToolbar();
   if (graveView) renderGrave();
@@ -463,12 +466,17 @@ function bindDrag(el, kind, id) {
       else if (kind === "hand") openHandMenu(id, sx, sy); else openCardMenu(id);
     }, 550) : null;
     const dragId = kind === "deck" ? state.deck[0] : kind === "gr" ? state.gr[0] : id;
+    const group = kind === "table" && tableSel.has(id) && tableSel.size > 1;
     const onMove = ev => {
       if (!ghost) {
         if (longPressed || Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5 || !dragId) return;
         clearTimeout(lp);
         ghost = kind === "deck" || kind === "gr" ? cardEl({ gr: kind === "gr" }, false) : el.cloneNode(true);
-        ghost.classList.add("dragging"); ghost.classList.remove("selected", "tapped");
+        ghost.classList.add("dragging"); ghost.classList.remove("selected", "tapped", "multi-sel");
+        if (group) {   // 選んだカードをまとめて動かす
+          ghost.dataset.count = `${tableSel.size}枚`; ghost.classList.remove("pointed-by-opp", "self-peek");
+          for (const i of tableSel) { const e2 = document.querySelector(`#myHalf .card[data-id="${i}"]`); if (e2) e2.style.visibility = "hidden"; }
+        }
         document.body.appendChild(ghost);
         draggingId = dragId; hideToolbar(); hidePreview();
         if (kind === "grave") $("#graveModal").classList.add("see-through");   // 下の盤面が見えるようにする
@@ -482,9 +490,9 @@ function bindDrag(el, kind, id) {
       highlightDrop(-1, -1); clearTimeout(lp);
       $("#graveModal").classList.remove("see-through");
       if (longPressed) return;
-      if (!ghost) { onClick(kind, id); return; }
+      if (!ghost) { onClick(kind, id, ev); return; }
       ghost.remove(); draggingId = null;
-      drop(dragId, kind, ev.clientX, ev.clientY);
+      if (group) dropGroup(dragId, ev.clientX, ev.clientY); else drop(dragId, kind, ev.clientX, ev.clientY);
     };
     addEventListener("pointermove", onMove); addEventListener("pointerup", onUp);
   });
@@ -551,7 +559,7 @@ function drop(id, from, x, y) {
     if (t !== "table" && selected === id) selected = null;
   });
 }
-function onClick(kind, id) {
+function onClick(kind, id, ev) {
   if (kind === "deck") {
     // 山札はダブルクリックで1枚引く（1回押しただけでは引かない）
     const now = Date.now(), dbl = now - (onClick.lastDeck || 0) < 400;
@@ -568,6 +576,11 @@ function onClick(kind, id) {
     if (gravePicks.has(id)) gravePicks.delete(id); else gravePicks.add(id);
     renderGrave();
   } else if (kind === "table") {
+    // Ctrl／Shift＋クリックで、まとめて選ぶカードに足す／外す
+    if (ev && (ev.ctrlKey || ev.shiftKey || ev.metaKey)) {
+      if (tableSel.has(id)) tableSel.delete(id); else tableSel.add(id);
+      selected = null; render(); return;
+    }
     const zone = state.table[id]?.zone;
     if (PILES.includes(zone)) { openGrave("me", zone); return; }   // 墓地・超次元は押すと一覧を開く
     // バトルゾーンとマナのカードはクリックでタップ／アンタップ
@@ -697,6 +710,80 @@ document.querySelectorAll("#handActions [data-hto]").forEach(b => b.onclick = ()
     else (to === "deckTop" ? ids.slice().reverse() : ids).forEach(HAND_MOVES[to]);
   });
 });
+
+// ---------- まとめて選ぶ（範囲選択） ----------
+const tableSel = new Set();
+let lastMyPos = {};
+const selIds = () => Object.entries(state.table).filter(([i]) => tableSel.has(i)).sort((a, b) => a[1].z - b[1].z).map(([i]) => i);
+function renderSelBar() {
+  $("#selBar").classList.toggle("hidden", !tableSel.size);
+  $("#selCount").textContent = `${tableSel.size}枚を選択中`;
+}
+const SEL_MOVES = {
+  hand: id => toHand(id),
+  mana: id => toTable(id, 0.5, 0.83, "mana"),
+  grave: id => toTable(id, 0.75, 0.5, "grave"),
+  shield: id => toTable(id, 0.3, 0.5, "shield"),
+  temp: id => toTemp(id),
+  deckTop: id => toDeckTop(id),
+  deckBottom: id => toDeckBottom(id),
+};
+document.querySelectorAll("#selBar [data-sel]").forEach(b => b.onclick = () => {
+  const to = b.dataset.sel, ids = selIds();
+  if (to === "clear") { tableSel.clear(); render(); return; }
+  if (to === "tap" || to === "untap") { update(() => ids.forEach(i => state.table[i].tapped = to === "tap")); return; }
+  tableSel.clear();
+  update(() => {
+    if (to === "shuffleBottom") { shuffle(ids); ids.forEach(toDeckBottom); }
+    else (to === "deckTop" ? ids.slice().reverse() : ids).forEach(SEL_MOVES[to]);
+  });
+});
+// 選んだカードをまとめてドラッグしたとき
+function dropGroup(dragId, x, y) {
+  const t = dropTarget(x, y), ids = selIds();
+  if (!t) { render(); return; }
+  update(() => {
+    if (t === "hand") ids.forEach(toHand);
+    else if (t === "deck") { if (deckSide(y) === "bottom") ids.forEach(toDeckBottom); else ids.slice().reverse().forEach(toDeckTop); }
+    else if (t === "gr") { ids.forEach(takeOut); if (deckSide(y, "#myGr") === "bottom") state.gr.push(...ids); else state.gr.unshift(...ids); }
+    else {
+      const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height, zone = zoneAt(nx, ny);
+      if (zone) ids.forEach(i => toTable(i, nx, ny, zone));
+      else {
+        // バトルゾーンへは、並び方を保ったまま同じだけずらす（重ねた山も保つ）
+        const p0 = lastMyPos[dragId] || state.table[dragId], dx = nx - p0.x, dy = ny - p0.y;
+        for (const i of ids) {
+          const p = lastMyPos[i] || state.table[i], b = state.table[i].bslot;
+          toTable(i, p.x + dx, p.y + dy, null, b && ids.includes(b) ? b : null);
+        }
+      }
+    }
+    if (t !== "table") tableSel.clear();
+  });
+}
+// 盤面の空いているところをドラッグすると、四角で囲んだカードを選ぶ
+$("#myHalf").addEventListener("pointerdown", e => {
+  if (e.button !== 0 || e.target.closest(".card, .pile")) return;
+  e.preventDefault();
+  const sx = e.clientX, sy = e.clientY, add = e.ctrlKey || e.shiftKey || e.metaKey;
+  const box = document.createElement("div"); box.className = "rubber"; document.body.appendChild(box);
+  const rect = ev => ({ l: Math.min(sx, ev.clientX), t: Math.min(sy, ev.clientY), r: Math.max(sx, ev.clientX), b: Math.max(sy, ev.clientY) });
+  const onMove = ev => { const q = rect(ev); Object.assign(box.style, { left: q.l + "px", top: q.t + "px", width: q.r - q.l + "px", height: q.b - q.t + "px" }); };
+  const onUp = ev => {
+    removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); box.remove();
+    const q = rect(ev);
+    if (!add) tableSel.clear();
+    if (q.r - q.l > 6 || q.b - q.t > 6) {
+      for (const el of document.querySelectorAll("#myHalf .card[data-id]")) {
+        const c = el.getBoundingClientRect();
+        if (c.left < q.r && c.right > q.l && c.top < q.b && c.bottom > q.t) tableSel.add(el.dataset.id);
+      }
+    }
+    render();
+  };
+  addEventListener("pointermove", onMove); addEventListener("pointerup", onUp);
+});
+addEventListener("keydown", e => { if (e.key === "Escape" && tableSel.size) { tableSel.clear(); render(); } });
 
 // ---------- 墓地の一覧 ----------
 let graveView = null, graveZone = "grave";   // graveView: "me" | "opp"、graveZone: "grave" | "hyper"
