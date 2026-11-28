@@ -60,7 +60,19 @@ function loadLocal() {
   try { const d = JSON.parse(localStorage.getItem(saveKey())); if (d && d.table) { state = { ...emptyState(), ...d }; return true; } } catch (e) {}
   return false;
 }
-function update(fn) { fn(); save(); render(); }
+// 自分の操作はすべて update を通る。その前の状態を覚えておいて「1つ戻る」で戻せるようにする
+const undoStack = [];
+function update(fn) {
+  undoStack.push(JSON.stringify(state)); if (undoStack.length > 60) undoStack.shift();
+  fn(); save(); render();
+}
+function undo() {
+  if (!undoStack.length) { toast("これ以上戻せません"); return; }
+  state = JSON.parse(undoStack.pop());
+  selected = null; tableSel.clear(); handPicks.clear();
+  if (peek) { peek = null; peekPick = null; $("#peekModal").classList.remove("open"); }
+  save(); render(); toast("1つ戻しました");
+}
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } }
 function newId() { return "c" + Math.random().toString(36).slice(2, 10); }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.tm); toast.tm = setTimeout(() => t.style.display = "none", 2200); }
@@ -69,7 +81,6 @@ const cardName = id => state.cards[id]?.name ? `「${state.cards[id].name}」` :
 
 // ---------- カードの移動 ----------
 function takeOut(id) {
-  if (id === state.topUpId) state.topUpId = null;   // 表向きにしていたカードが山札の上から離れたら元に戻す
   state.deck = state.deck.filter(x => x !== id);
   state.gr = state.gr.filter(x => x !== id);
   state.hand = state.hand.filter(x => x !== id);
@@ -77,11 +88,11 @@ function takeOut(id) {
   return was;
 }
 function toTable(id, x, y, zone = null, slot = null) {
-  const fromDeck = state.deck.includes(id), wasTopUp = id === state.topUpId;
+  const fromDeck = state.deck.includes(id);
   const was = takeOut(id);
   // 山札から出したカードは裏向き、手札から出したカードは表向き。
   // 吸いつく枠に入れたときは、シールドは裏向き・マナと墓地は表向きにそろえる
-  let faceUp = was ? was.faceUp : !fromDeck || wasTopUp;   // 表向きにしていた山札の上は表のまま出る
+  let faceUp = was ? was.faceUp : !fromDeck;
   if (zone === "shield") faceUp = false;
   if (zone === "mana" || PILES.includes(zone)) faceUp = true;
   state.table[id] = {
@@ -179,7 +190,7 @@ function startGame(text) {
 // ---------- 同期（Supabase） ----------
 function publicBoard() {
   return {
-    name: session.name, deck: state.deck.length, deckTop: topUp() ? state.cards[state.deck[0]] : null, gr: state.gr.length, grOn: state.gr.length > 0 || hasGr(), hand: state.hand.length, back: mySleeve() || null,
+    name: session.name, deck: state.deck.length, gr: state.gr.length, grOn: state.gr.length > 0 || hasGr(), hand: state.hand.length, back: mySleeve() || null,
     handIds: [...state.hand],   // 手札の並び（中身は送らない）。相手が手札のカードを選べるように
     points: [...points],   // 選択している相手のカード
     rps,                   // じゃんけん { n: 回数, hand: "g"|"c"|"p"|null }
@@ -354,7 +365,7 @@ function render() {
   guides(me, false, mine, myGrOn);
   const myPos = layout(mine, me); lastMyPos = myPos;
   for (const id of [...tableSel]) if (!state.table[id]) tableSel.delete(id);
-  const deck = pileEl(state.deck.length, "山札", false, topUp() ? state.cards[state.deck[0]] : null); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
+  const deck = pileEl(state.deck.length, "山札"); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
   bindDrag(deck, "deck");
   if (myGrOn) {
     const gr = pileEl(state.gr.length, "GR", true); gr.id = "myGr"; place(gr, GR_POS.x, GR_POS.y, me); me.appendChild(gr);
@@ -390,7 +401,7 @@ function render() {
   const oh = $("#oppHalf"); oh.innerHTML = ""; guides(oh, true, opp?.table || [], !!opp?.grOn);
   const ohand = $("#oppHand"); ohand.innerHTML = "";
   if (opp) {
-    const od = pileEl(opp.deck, "相手の山札", false, opp.deckTop || null); od.classList.add("opp-pile"); place(od, 1 - DECK_POS.x, 1 - DECK_POS.y, oh); oh.appendChild(od);
+    const od = pileEl(opp.deck, "相手の山札"); od.classList.add("opp-pile"); place(od, 1 - DECK_POS.x, 1 - DECK_POS.y, oh); oh.appendChild(od);
     if (opp.grOn) { const og = pileEl(opp.gr, "相手のGR", true); og.classList.add("opp-pile"); place(og, 1 - GR_POS.x, 1 - GR_POS.y, oh); oh.appendChild(og); }
     const oppPos = layout(opp.table, oh);
     for (const t of opp.table) {
@@ -865,7 +876,6 @@ addEventListener("keydown", e => { if (e.key === "Escape" && graveView) closeGra
 const deckMenu = $("#deckMenu");
 function openDeckMenu(x, y) {
   hideToolbar();
-  $('[data-deck="topUp"]').textContent = topUp() ? "山札の上を裏向きに戻す" : "山札の上を表向きにする";
   deckMenu.style.display = "flex";
   const r = deckMenu.getBoundingClientRect();
   deckMenu.style.left = clamp(x, 8, innerWidth - r.width - 8) + "px";
@@ -880,9 +890,9 @@ const DECK_ACTIONS = {
   peekAll: () => openPeek(state.deck.length, "all"),
   shuffle: () => { update(() => shuffle(state.deck)); toast("山札をシャッフルしました"); },
   // 山札のいちばん上を表向きにする／裏向きに戻す（相手にも見える）。そのカードが上からいなくなったら次のカードは裏向き
-  topUp: () => update(() => { state.topUpId = topUp() ? null : state.deck[0]; }),
+  // 山札のいちばん上を表向きにしてバトルゾーンに出す
+  topUp: () => update(() => { const id = state.deck[0]; toTable(id, 0.5 + (Math.random() - 0.5) * 0.5, 0.17); state.table[id].faceUp = true; }),
 };
-function topUp() { return !!state.topUpId && state.deck[0] === state.topUpId; }
 deckMenu.querySelectorAll("[data-deck]").forEach(b => b.onclick = () => {
   hideDeckMenu();
   if (!state.deck.length && b.dataset.deck !== "shuffle") { toast("山札がありません"); return; }
@@ -1160,6 +1170,11 @@ for (const dir of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
 }
 addEventListener("resize", () => { if (handPrefs.floating) { placeHand(handPrefs.x, handPrefs.y, handPrefs.w, handPrefs.h); fitHand(); } });
 applyHandPrefs();
+
+$("#btnUndo").onclick = undo;
+addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target.closest("input, textarea")) { e.preventDefault(); undo(); }
+});
 
 // ---------- 設定 / ルーム ----------
 // デッキ設定：「枚数・カード名・画像URL」の表で入力（メインデッキと超次元ゾーンの2つ）。テキストでまとめて貼り付けもできる
