@@ -106,7 +106,7 @@ function startGame(text) {
 // ---------- 同期（Supabase） ----------
 function publicBoard() {
   return {
-    name: session.name, deck: state.deck.length, hand: state.hand.length,
+    name: session.name, deck: state.deck.length, hand: state.hand.length, back: mySleeve() || null,
     table: Object.entries(state.table).map(([id, t]) => {
       const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, tapped: t.tapped, faceUp: t.faceUp };
       return t.faceUp ? { ...pub, ...state.cards[id] } : pub;   // 裏向きのカードは名前を送らない
@@ -218,7 +218,10 @@ function pileEl(count, label) {
 function render() {
   hidePreview();   // 描き直すとカードが入れ替わるので拡大表示は一度消す
   const table = $("#table");
-  table.style.setProperty("--half-h", clamp(table.clientWidth * 0.42, 250, 400) + "px");
+  table.style.setProperty("--half-h", clamp(table.clientWidth * 0.4, 300, 480) + "px");
+  // スリーブ（裏面）画像：自分のカードは自分の画像、相手のカードは相手の画像
+  setBack(document.body, mySleeve());
+  setBack($("#oppHalf"), opp?.back); setBack($("#oppTray"), opp?.back);
 
   // 自分の場
   const me = $("#myHalf"); me.innerHTML = "";
@@ -362,6 +365,38 @@ $("#btnSetup").onclick = () => { deckText.value = savedDeck() || SAMPLE_DECK; up
 deckText.addEventListener("input", updateCount);
 $("#btnCancelSetup").onclick = () => setupModal.classList.remove("open");
 $("#btnStart").onclick = () => { setupModal.classList.remove("open"); startGame(deckText.value); };
+// ---------- スリーブ画像 ----------
+// 画像は小さく縮めて data URL にし、このブラウザに保存する（相手にも盤面と一緒に送る）
+const validSleeve = u => typeof u === "string" && u.length < 120000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(u);
+function mySleeve() { try { const v = localStorage.getItem("cardgame:sleeve"); return validSleeve(v) ? v : null; } catch (e) { return null; } }
+function setBack(el, url) {
+  // 相手側は body に付けた自分のスリーブを引き継がないよう、未設定なら標準の裏面にする
+  el.style.setProperty("--back", validSleeve(url) ? `url("${url}")` : "var(--back-default)");
+}
+$("#btnSleeve").onclick = () => {
+  if (mySleeve() && confirm("スリーブ画像を外しますか？（キャンセルで別の画像を選ぶ）")) {
+    try { localStorage.removeItem("cardgame:sleeve"); } catch (e) {}
+    save(); render(); return;
+  }
+  $("#sleeveFile").click();
+};
+$("#sleeveFile").onchange = () => {
+  const f = $("#sleeveFile").files[0]; $("#sleeveFile").value = "";
+  if (!f) return;
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.createElement("canvas"); cv.width = 240; cv.height = 336;   // カードの縦横比に切り抜く
+    const ctx = cv.getContext("2d"), r = Math.max(cv.width / img.width, cv.height / img.height);
+    const w = img.width * r, h = img.height * r;
+    ctx.drawImage(img, (cv.width - w) / 2, (cv.height - h) / 2, w, h);
+    URL.revokeObjectURL(img.src);
+    const data = cv.toDataURL("image/jpeg", 0.8);
+    try { localStorage.setItem("cardgame:sleeve", data); } catch (e) { toast("画像を保存できませんでした"); return; }
+    save(); render(); toast("スリーブ画像を設定しました");
+  };
+  img.onerror = () => toast("画像を読み込めませんでした");
+  img.src = URL.createObjectURL(f);
+};
 $("#btnShuffle").onclick = () => { update(() => shuffle(state.deck)); toast("山札をシャッフルしました"); };
 $("#btnInvite").onclick = async () => {
   const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(session.room)}&seat=${3 - session.seat}`;
