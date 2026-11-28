@@ -14,12 +14,12 @@ const CFG = window.CARDGAME_CONFIG;
 const $ = s => document.querySelector(s);
 
 // 盤面の座標はカードの中心。自分側の半分の中で x:0〜1（左→右）, y:0〜1（中央線→自分の手前）
-const DECK_POS = { x: 0.91, y: 0.53 };
+const DECK_POS = { x: 0.745, y: 0.52 };   // シールドと墓地のあいだ
 const GUIDES = [
-  { key: "battle", name: "バトルゾーン", r: [0.02, 0.03, 0.98, 0.34] },
-  { key: "shield", name: "シールド", r: [0.02, 0.37, 0.62, 0.65] },
-  { key: "grave", name: "墓地", r: [0.66, 0.37, 0.82, 0.65] },
-  { key: "mana", name: "マナゾーン", r: [0.02, 0.68, 0.98, 0.98] },
+  { key: "battle", name: "バトルゾーン", r: [0.008, 0.015, 0.992, 0.33] },
+  { key: "shield", name: "シールド", r: [0.008, 0.345, 0.66, 0.665] },
+  { key: "grave", name: "墓地", r: [0.83, 0.345, 0.992, 0.665] },
+  { key: "mana", name: "マナゾーン", r: [0.008, 0.68, 0.992, 0.99] },
 ];
 // この3つの枠に置いたカードは吸いついて自動で並ぶ
 const SNAP = ["shield", "mana", "grave"];
@@ -218,7 +218,10 @@ function pileEl(count, label) {
 function render() {
   hidePreview();   // 描き直すとカードが入れ替わるので拡大表示は一度消す
   const table = $("#table");
-  table.style.setProperty("--half-h", clamp(table.clientWidth * 0.4, 300, 480) + "px");
+  // 盤面はカード12枚分の幅・片側カード3.9枚分の高さ。カードの大きさは画面幅に合わせる（最大 84×118）
+  const cw = Math.round(clamp((document.documentElement.clientWidth - 32) / 12, 26, 84));
+  document.documentElement.style.setProperty("--cw", cw + "px");
+  document.documentElement.style.setProperty("--ch", Math.round(cw * 1.4) + "px");
   // スリーブ（裏面）画像：自分のカードは自分の画像、相手のカードは相手の画像
   setBack(document.body, mySleeve());
   setBack($("#oppHalf"), opp?.back); setBack($("#oppTray"), opp?.back);
