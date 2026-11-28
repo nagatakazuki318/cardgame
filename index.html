@@ -145,11 +145,21 @@
 <div class="modal-bg" id="setupModal">
   <div class="modal">
     <h3>デッキ設定</h3>
-    <div class="hint">1行に「枚数 画像のURL」を書きます。例: <code>4 https://example.com/card1.jpg</code><br>
+    <div class="hint">1種類ずつ「枚数」「カード名」「画像のURL」を入れます。カード名と画像はどちらか片方だけでもOKです。<br>
       開始するとシャッフルして、シールド5枚（裏向き）と手札5枚を配ります。</div>
-    <textarea id="deckText"></textarea>
-    <div class="hint" id="deckCount"></div>
-    <div class="btns" style="justify-content:flex-end">
+    <div id="deckTableWrap">
+      <table class="deck-table">
+        <thead><tr><th>枚数</th><th>カード名</th><th>画像のURL</th><th></th></tr></thead>
+        <tbody id="deckRows"></tbody>
+      </table>
+      <button id="btnAddRow">＋ 行を追加</button>
+    </div>
+    <textarea id="deckText" class="hidden" placeholder="1行に「枚数 カード名 / / / 画像URL」、または表計算ソフトから「枚数・カード名・URL」の列をそのまま貼り付け"></textarea>
+    <div class="btns" style="justify-content:space-between; align-items:center; margin-top:6px">
+      <span class="hint" id="deckCount" style="margin:0"></span>
+      <button id="btnTextMode">テキストで貼り付け</button>
+    </div>
+    <div class="btns" style="justify-content:flex-end; margin-top:8px">
       <button id="btnCancelSetup">キャンセル</button>
       <button class="primary" id="btnStart">ゲーム開始</button>
     </div>

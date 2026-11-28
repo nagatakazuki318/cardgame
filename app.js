@@ -81,10 +81,20 @@ function toHand(id) { takeOut(id); state.hand.push(id); }
 function toDeckTop(id) { takeOut(id); state.deck.unshift(id); }
 
 // ---------- ゲーム ----------
-function parseDeck(text) {
-  const list = [];
+// デッキの行 → [{ n: 枚数, name, img, cost, civ }]（枚数ぶん展開はしない）
+function parseRows(text) {
+  const rows = [];
   for (let line of text.split("\n")) {
-    line = line.trim(); if (!line || line.startsWith("#")) continue;
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    // 表計算ソフトからの貼り付け（タブ区切り）：数字の列＝枚数、URLの列＝画像、それ以外＝カード名
+    if (line.includes("\t")) {
+      const cols = line.split("\t").map(s => s.trim()).filter(Boolean);
+      const n = cols.find(c => /^\d+$/.test(c)), img = cols.find(c => /^https?:\/\//.test(c)) || "";
+      const name = cols.filter(c => c !== n && c !== img).join(" ");
+      if (name || img) rows.push({ n: n ? +n : 1, name: name.slice(0, 40), img: img.length <= 500 ? img : "", cost: "", civ: "" });
+      continue;
+    }
+    line = line.trim();
     let count = 1;
     const m = line.match(/^(\d+)\s*[x×]?\s+(.+)$/) || line.match(/^(.+?)\s*[x×]\s*(\d+)$/);
     if (m) { if (/^\d+$/.test(m[1])) { count = +m[1]; line = m[2]; } else { line = m[1]; count = +m[2]; } }
@@ -94,9 +104,22 @@ function parseDeck(text) {
     if (u && u[1].length <= 500) { img = u[1]; line = line.slice(0, u.index + u[0].indexOf(u[1])).replace(/[\s\/]+$/, ""); }
     const [name = "", cost, civ] = line.split("/").map(s => s.trim());
     if (!name && !img) continue;   // 「枚数 画像URL」だけでもOK
-    for (let i = 0; i < Math.min(count, 60); i++) list.push({ name: name.slice(0, 40), cost: (cost || "").slice(0, 3), civ: civ || "", img });
+    rows.push({ n: count, name: name.slice(0, 40), cost: (cost || "").slice(0, 3), civ: civ || "", img });
   }
+  return rows;
+}
+function parseDeck(text) {
+  const list = [];
+  for (const r of parseRows(text)) for (let i = 0; i < Math.min(r.n, 60); i++) list.push({ name: r.name, cost: r.cost, civ: r.civ, img: r.img });
   return list.slice(0, 120);
+}
+// 行 → テキスト（保存用。読み込みは parseRows）
+function rowsToText(rows) {
+  return rows.filter(r => r.n > 0 && (r.name || r.img)).map(r => {
+    const name = (r.name || "").replace(/\//g, "／");
+    const extra = r.cost || r.civ ? ` / ${r.cost || ""} / ${r.civ || ""}` : "";
+    return [r.n, name ? name + extra + (r.img ? (extra ? " / " : " / / / ") + r.img : "") : r.img].join(" ");
+  }).join("\n");
 }
 function startGame(text) {
   const list = parseDeck(text);
@@ -342,6 +365,7 @@ function bindDrag(el, kind, id) {
         ghost.classList.add("dragging"); ghost.classList.remove("selected", "tapped");
         document.body.appendChild(ghost);
         draggingId = dragId; hideToolbar(); hidePreview();
+        if (kind === "grave") $("#graveModal").classList.add("see-through");   // 下の盤面が見えるようにする
         if (kind !== "deck") el.style.visibility = "hidden";
       }
       ghost.style.left = ev.clientX + "px"; ghost.style.top = ev.clientY + "px";
@@ -350,6 +374,7 @@ function bindDrag(el, kind, id) {
     const onUp = ev => {
       removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp);
       highlightDrop(-1, -1); clearTimeout(lp);
+      $("#graveModal").classList.remove("see-through");
       if (longPressed) return;
       if (!ghost) { onClick(kind, id); return; }
       ghost.remove(); draggingId = null;
@@ -403,6 +428,8 @@ function onClick(kind, id) {
   if (kind === "deck") {
     if (!state.deck.length) { toast("山札がありません"); return; }
     update(() => toHand(state.deck[0]));
+  } else if (kind === "grave") {
+    gravePick = gravePick === id ? null : id; renderGrave();
   } else if (kind === "table") {
     const zone = state.table[id]?.zone;
     if (zone === "grave") { openGrave("me"); return; }   // 墓地は押すと一覧を開く
@@ -429,13 +456,13 @@ function renderGrave() {
     : (opp?.table || []).filter(t => t.zone === "grave").sort((a, b) => b.z - a.z);
   if (gravePick && !list.some(c => c.id === gravePick)) gravePick = null;
   $("#graveTitle").textContent = `${mine ? "自分" : (opp?.name || "相手") + "さん"}の墓地（${list.length}枚）`;
-  $("#graveHint").textContent = list.length ? (mine ? "左が一番上です。カードを押すと移動先を選べます。" : "左が一番上です。") : "墓地にカードはありません。";
+  $("#graveHint").textContent = list.length ? (mine ? "左が一番上です。ドラッグで盤面・手札・山札へ動かせます（押すと移動先のボタンも出ます）。" : "左が一番上です。") : "墓地にカードはありません。";
   const box = $("#graveList"); box.innerHTML = "";
   for (const c of list) {
     const el = cardEl(c, c.faceUp);
     if (mine) {
-      el.classList.add("mine"); if (c.id === gravePick) el.classList.add("selected");
-      el.addEventListener("click", () => { gravePick = gravePick === c.id ? null : c.id; renderGrave(); });
+      el.classList.add("mine"); el.dataset.id = c.id; if (c.id === gravePick) el.classList.add("selected");
+      bindDrag(el, "grave", c.id);   // 押すと行き先ボタン、ドラッグで盤面・手札・山札へ直接動かせる
     }
     box.appendChild(el);
   }
@@ -686,13 +713,58 @@ addEventListener("resize", () => { if (handPrefs.floating) { placeHand(handPrefs
 applyHandPrefs();
 
 // ---------- 設定 / ルーム ----------
+// デッキ設定：「枚数・カード名・画像URL」の表で入力。テキストでまとめて貼り付けもできる
 const setupModal = $("#setupModal"), deckText = $("#deckText");
+let deckRows = [], textMode = false;
 function savedDeck() { try { return localStorage.getItem("cardgame:deck"); } catch (e) { return null; } }
-function updateCount() { $("#deckCount").textContent = `合計 ${parseDeck(deckText.value).length} 枚`; }
-$("#btnSetup").onclick = () => { deckText.value = savedDeck() || DECK_TEMPLATE; updateCount(); setupModal.classList.add("open"); };
+function updateCount() {
+  const n = textMode ? parseDeck(deckText.value).length : deckRows.reduce((a, r) => a + (r.name || r.img ? Math.max(0, r.n | 0) : 0), 0);
+  $("#deckCount").textContent = `合計 ${n} 枚` + (n > 120 ? "（120枚までしか使えません）" : "");
+}
+function renderDeckRows() {
+  const body = $("#deckRows"); body.innerHTML = "";
+  deckRows.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><input type="number" min="1" max="60" class="d-n"></td>
+      <td><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）"></td>
+      <td class="d-url-cell"><input type="text" class="d-img" placeholder="https://..."><img class="d-thumb" alt=""></td>
+      <td><button class="d-del" title="この行を消す">×</button></td>`;
+    const [n, name, img] = tr.querySelectorAll("input"), thumb = tr.querySelector(".d-thumb");
+    n.value = r.n; name.value = r.name; img.value = r.img;
+    const showThumb = () => { thumb.style.display = validImg(r.img) ? "" : "none"; if (validImg(r.img)) thumb.src = r.img; };
+    thumb.referrerPolicy = "no-referrer"; thumb.onerror = () => thumb.style.display = "none"; showThumb();
+    n.oninput = () => { r.n = clamp(parseInt(n.value) || 0, 0, 60); updateCount(); };
+    name.oninput = () => { r.name = name.value; updateCount(); };
+    img.oninput = () => { r.img = img.value.trim(); showThumb(); updateCount(); };
+    tr.querySelector(".d-del").onclick = () => { deckRows.splice(i, 1); renderDeckRows(); };
+    body.appendChild(tr);
+  });
+  updateCount();
+}
+function setTextMode(on) {
+  if (on === textMode) return;
+  if (on) deckText.value = rowsToText(deckRows);
+  else { deckRows = parseRows(deckText.value); if (!deckRows.length) deckRows.push({ n: 4, name: "", img: "" }); }
+  textMode = on;
+  $("#deckTableWrap").classList.toggle("hidden", on); deckText.classList.toggle("hidden", !on);
+  $("#btnTextMode").textContent = on ? "表で入力する" : "テキストで貼り付け";
+  if (!on) renderDeckRows(); else updateCount();
+}
+$("#btnSetup").onclick = () => {
+  textMode = false; $("#deckTableWrap").classList.remove("hidden"); deckText.classList.add("hidden");
+  $("#btnTextMode").textContent = "テキストで貼り付け";
+  deckRows = parseRows(savedDeck() || SAMPLE_DECK);
+  renderDeckRows(); setupModal.classList.add("open");
+};
+$("#btnAddRow").onclick = () => { deckRows.push({ n: 4, name: "", img: "" }); renderDeckRows(); $("#deckRows tr:last-child .d-name")?.focus(); };
+$("#btnTextMode").onclick = () => setTextMode(!textMode);
 deckText.addEventListener("input", updateCount);
 $("#btnCancelSetup").onclick = () => setupModal.classList.remove("open");
-$("#btnStart").onclick = () => { setupModal.classList.remove("open"); startGame(deckText.value); };
+$("#btnStart").onclick = () => {
+  const text = textMode ? deckText.value : rowsToText(deckRows);
+  if (!parseDeck(text).length) { alert("デッキが空です"); return; }
+  setupModal.classList.remove("open"); startGame(text);
+};
 // ---------- スリーブ画像 ----------
 // 画像は小さく縮めて data URL にし、このブラウザに保存する（相手にも盤面と一緒に送る）
 const validSleeve = u => typeof u === "string" && u.length < 120000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(u);
