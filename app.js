@@ -89,6 +89,8 @@ function toTable(id, x, y, zone = null, slot = null) {
     faceUp,
     // シールドは「どの山に重なっているか」を slot で持つ（1枚だけなら自分のID）
     slot: zone === "shield" ? (slot || id) : null,
+    // バトルゾーンで重ねたカードは、いちばん下のカードのIDを bslot に持つ（進化など）
+    bslot: !zone && slot ? slot : null,
     side: was ? was.side || 0 : 0,   // 両面カードの向き（0=表面, 1=裏面）
     peek: !faceUp && was ? !!was.peek : false,   // 裏向きのまま自分だけ見ている
   };
@@ -183,7 +185,7 @@ function publicBoard() {
     // 山札を見ている最中なら枚数を伝える。「相手にも見せる」ときだけカードの中身も送る
     peek: peek ? { n: peekList().length, from: peek.from || "top", cards: peek.reveal ? peekList().map(id => state.cards[id]) : null } : null,
     table: Object.entries(state.table).map(([id, t]) => {
-      const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, slot: t.slot || null, tapped: t.tapped, faceUp: t.faceUp, side: t.side || 0, gr: !!state.cards[id].gr };   // gr: 裏面をGR用にする
+      const pub = { id, x: t.x, y: t.y, z: t.z, zone: t.zone || null, slot: t.slot || null, bslot: t.bslot || null, tapped: t.tapped, faceUp: t.faceUp, side: t.side || 0, gr: !!state.cards[id].gr };   // gr: 裏面をGR用にする
       return t.faceUp ? { ...pub, ...state.cards[id] } : pub;   // 裏向きのカードは名前を送らない
     }),
   };
@@ -287,7 +289,19 @@ function layout(cards, half) {
   const cw = parseFloat(cs.getPropertyValue("--cw")) || 60, ch = parseFloat(cs.getPropertyValue("--ch")) || 84;
   const pos = {};
   // バトルゾーン（自由に置いたカード）は、シールド・マナ・墓地・枠の名前より後ろに描く
-  cards.filter(c => !SNAP.includes(c.zone)).sort((a, b) => a.z - b.z).forEach((c, i) => pos[c.id] = { x: c.x, y: c.y, zi: 1 + i });
+  // 重ねたカード（bslot が同じ）は、いちばん下のカードの位置から少しずつ下にずらして、下のカードの名前が見えるようにする
+  const groups = new Map();
+  for (const c of cards.filter(c => !SNAP.includes(c.zone)).sort((a, b) => a.z - b.z)) {
+    const k = c.bslot || c.id;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(c);
+  }
+  let zi = 1;
+  for (const [k, members] of groups) {
+    const anchor = members.find(m => m.id === k) || members[0];
+    const rest = members.filter(m => m !== anchor);
+    [anchor, ...rest].forEach((c, j) => pos[c.id] = { x: anchor.x + (j * cw * 0.06) / W, y: anchor.y + (j * ch * 0.24) / H, zi: zi++ });
+  }
   for (const key of SNAP) {
     const r = GUIDES.find(g => g.key === key).r;
     const list = cards.filter(c => c.zone === key).sort((a, b) => a.z - b.z);
@@ -486,13 +500,22 @@ function dropTarget(x, y) {
   for (const g of document.querySelectorAll("#myHalf .guide.outside")) if (inside(g, x, y)) return "table";
   return null;
 }
-// 指の下にあるシールド（ドラッグ中のカード以外）。そこに落とすと重ねる
-function shieldUnder(x, y, exceptId) {
+// 指の下にあるカード（ドラッグ中のカード以外）で、同じ置き場のもの。そこに落とすと重ねる
+// zone: "shield" ならシールド、null ならバトルゾーン（自由に置いたカード）
+function cardUnder(x, y, exceptId, zone) {
   for (const el of document.elementsFromPoint(x, y)) {
     const id = el.closest?.("#myHalf .card")?.dataset.id;
-    if (id && id !== exceptId && state.table[id]?.zone === "shield") return id;
+    const t = id && state.table[id];
+    if (t && id !== exceptId && (t.zone || null) === zone) return id;
   }
   return null;
+}
+const shieldUnder = (x, y, exceptId) => cardUnder(x, y, exceptId, "shield");
+// 重ねたカードの山（バトルゾーン）に入っているカードのID
+function battleStack(id) {
+  const t = state.table[id]; if (!t || t.zone) return [id];
+  const k = t.bslot || id;
+  return Object.entries(state.table).filter(([i, u]) => !u.zone && (u.bslot || i) === k).map(([i]) => i);
 }
 // 山札の上半分に落とすと山札の上へ、下半分なら山札の下へ
 function deckSide(y, sel = "#myDeck") { const r = $(sel).getBoundingClientRect(); return y > r.top + r.height / 2 ? "bottom" : "top"; }
@@ -508,7 +531,7 @@ function highlightDrop(x, y) {
   let zone = null;
   if (t === "table") { const r = $("#myHalf").getBoundingClientRect(); zone = zoneAt((x - r.left) / r.width, (y - r.top) / r.height); }
   document.querySelectorAll("#myHalf .guide").forEach(g => g.classList.toggle("hot", g.dataset.key === zone));
-  const base = zone === "shield" ? shieldUnder(x, y, draggingId) : null;
+  const base = t === "table" && (zone === "shield" || !zone) ? cardUnder(x, y, draggingId, zone) : null;
   document.querySelectorAll("#myHalf .card.stack-target").forEach(c => c.classList.remove("stack-target"));
   if (base) document.querySelector(`#myHalf .card[data-id="${base}"]`)?.classList.add("stack-target");
 }
@@ -521,8 +544,9 @@ function drop(id, from, x, y) {
     else if (t === "hand") toHand(id);
     else {
       const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height;
-      const zone = zoneAt(nx, ny), base = zone === "shield" ? shieldUnder(x, y, id) : null;
-      toTable(id, nx, ny, zone, base ? (state.table[base].slot || base) : null);
+      const zone = zoneAt(nx, ny), base = zone === "shield" || !zone ? cardUnder(x, y, id, zone) : null;
+      const key = base ? (zone === "shield" ? state.table[base].slot : state.table[base].bslot) || base : null;
+      toTable(id, nx, ny, zone, key);
     }
     if (t !== "table" && selected === id) selected = null;
   });
@@ -547,7 +571,7 @@ function onClick(kind, id) {
     const zone = state.table[id]?.zone;
     if (PILES.includes(zone)) { openGrave("me", zone); return; }   // 墓地・超次元は押すと一覧を開く
     // バトルゾーンとマナのカードはクリックでタップ／アンタップ
-    if (!zone || zone === "mana") { selected = null; update(() => state.table[id].tapped = !state.table[id].tapped); return; }
+    if (!zone || zone === "mana") { selected = null; toggleTap(id); return; }
     openCardMenu(id);   // シールドはクリックでメニュー
   }
 }
@@ -915,7 +939,12 @@ handMenu.querySelectorAll("[data-hand]").forEach(b => b.onclick = () => {
   const id = handMenuId; hideHandMenu();
   if (id && state.hand.includes(id)) update(() => ({ top: toDeckTop, bottom: toDeckBottom, temp: toTemp })[b.dataset.hand](id));
 });
-$("#tbTap").onclick = e => { e.stopPropagation(); if (selected) update(() => state.table[selected].tapped = !state.table[selected].tapped); };
+// タップ／アンタップ。バトルゾーンで重ねたカードは山ごと
+function toggleTap(id) {
+  const to = !state.table[id].tapped;
+  update(() => battleStack(id).forEach(i => state.table[i].tapped = to));
+}
+$("#tbTap").onclick = e => { e.stopPropagation(); if (selected) toggleTap(selected); };
 $("#tbFlip").onclick = e => {
   e.stopPropagation(); if (!selected) return;
   const t = state.table[selected];
