@@ -10,8 +10,6 @@
 <header>
   <h1>🃏 カードゲーム盤面</h1>
   <button id="btnSetup">デッキ設定</button>
-  <button id="btnPeek">山札を見る</button>
-  <button id="btnShuffle">山札をシャッフル</button>
   <button id="btnSleeve">スリーブ画像</button>
   <input type="file" id="sleeveFile" accept="image/*" hidden>
   <div class="room-info" id="roomInfo">
@@ -38,7 +36,7 @@
     <span class="tray-label">手札（自分だけに見えます）</span>
     <div class="tray-cards" id="hand"></div>
   </div>
-  <div class="hint">カードはドラッグで自由に動かせます。シールド・マナ・墓地の枠に置くと吸いついて並びます。場のカードをクリックすると「タップ」「裏返す」が出ます。山札はクリックで1枚引けます。</div>
+  <div class="hint">カードはドラッグで自由に動かせます。シールド・マナ・墓地の枠に置くと吸いついて並びます。場のカードをクリックすると「タップ」「裏返す」が出ます。山札はクリックで1枚引けます。右クリック（スマホは長押し）で山札のメニューが出ます。</div>
 </div>
 
 <div id="toolbar">
@@ -84,12 +82,36 @@
   </div>
 </div>
 
+<div id="deckMenu" class="ctxmenu">
+  <button data-deck="draw">1枚引く</button>
+  <button data-deck="peek">上から何枚か見る…</button>
+  <button data-deck="shuffle">シャッフル</button>
+  <div class="sep"></div>
+  <button data-deck="mana">上から1枚をマナへ</button>
+  <button data-deck="grave">上から1枚を墓地へ</button>
+  <button data-deck="shield">上から1枚をシールドへ</button>
+</div>
+
+<div class="modal-bg" id="peekCountModal">
+  <div class="modal" style="width:min(360px,100%)">
+    <h3>山札の上から何枚見ますか？</h3>
+    <div class="btns" style="align-items:center; justify-content:center; margin:12px 0">
+      <button id="pcMinus">−</button>
+      <input type="number" id="pcN" min="1" max="20" value="3" style="width:70px; text-align:center; font-size:18px; background:#0f1a22; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px">
+      <button id="pcPlus">＋</button> 枚
+    </div>
+    <div class="btns" style="justify-content:flex-end">
+      <button id="pcCancel">キャンセル</button>
+      <button class="primary" id="pcOk">見る</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-bg" id="peekModal">
   <div class="modal">
     <h3>山札の上を見る</h3>
     <div class="btns" style="align-items:center">
-      見る枚数 <button id="peekMinus">−</button> <b id="peekN">3</b> <button id="peekPlus">＋</button>
-      <span style="margin-left:12px"><input type="checkbox" id="peekReveal"> <span>相手にも見せる</span></span>
+      <span><input type="checkbox" id="peekReveal"> <span>相手にも見せる</span></span>
     </div>
     <div class="hint" id="peekHint"></div>
     <div class="tray-cards" id="peekList"></div>

@@ -87,3 +87,9 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 @media (hover: none) { #preview { display: none !important; } }
 #oppPeekCards .card { width: var(--cw); height: var(--ch); }
 #oppPeekText { color: var(--accent); }
+.ctxmenu { position: fixed; z-index: 75; display: none; flex-direction: column; gap: 3px; min-width: 190px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+.ctxmenu button { text-align: left; }
+.ctxmenu .sep { height: 1px; background: var(--border); margin: 3px 0; }
+#peekList .card { cursor: grab; }
+#peekList .card.lifted { opacity: .3; }

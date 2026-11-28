@@ -297,15 +297,19 @@ addEventListener("resize", render);
 
 // ---------- ドラッグ / クリック ----------
 function bindDrag(el, kind, id) {
+  if (kind === "deck") el.addEventListener("contextmenu", e => { e.preventDefault(); openDeckMenu(e.clientX, e.clientY); });
   el.addEventListener("pointerdown", e => {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
     const sx = e.clientX, sy = e.clientY;
-    let ghost = null;
+    let ghost = null, longPressed = false;
+    // スマホ用：山札を長押しするとメニューを出す
+    const lp = kind === "deck" ? setTimeout(() => { if (!ghost) { longPressed = true; openDeckMenu(sx, sy); } }, 550) : null;
     const dragId = kind === "deck" ? state.deck[0] : id;
     const onMove = ev => {
       if (!ghost) {
-        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5 || !dragId) return;
+        if (longPressed || Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5 || !dragId) return;
+        clearTimeout(lp);
         ghost = kind === "deck" ? cardEl({}, false) : el.cloneNode(true);
         ghost.classList.add("dragging"); ghost.classList.remove("selected", "tapped");
         document.body.appendChild(ghost);
@@ -317,7 +321,8 @@ function bindDrag(el, kind, id) {
     };
     const onUp = ev => {
       removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp);
-      highlightDrop(-1, -1);
+      highlightDrop(-1, -1); clearTimeout(lp);
+      if (longPressed) return;
       if (!ghost) { onClick(kind, id); return; }
       ghost.remove(); draggingId = null;
       drop(dragId, kind, ev.clientX, ev.clientY);
@@ -404,37 +409,108 @@ $("#btnCloseGrave").onclick = closeGrave;
 $("#graveModal").addEventListener("click", e => { if (e.target.id === "graveModal") closeGrave(); });
 addEventListener("keydown", e => { if (e.key === "Escape" && graveView) closeGrave(); });
 
-// ---------- 山札の上を見る ----------
-let peek = null, peekPick = null;   // peek: { ids: 見ているカード, done: 行き先を決めたカード, reveal }
-function peekList() { return peek ? peek.ids.filter(id => !peek.done.includes(id) && state.deck.includes(id)) : []; }
-function setPeekN(n) {
-  n = clamp(n, 1, Math.min(20, state.deck.length));
-  peek.ids = state.deck.slice(0, n); peek.done = []; peekPick = null;
+// ---------- 山札のメニュー（右クリック / 長押し） ----------
+const deckMenu = $("#deckMenu");
+function openDeckMenu(x, y) {
+  hideToolbar();
+  deckMenu.style.display = "flex";
+  const r = deckMenu.getBoundingClientRect();
+  deckMenu.style.left = clamp(x, 8, innerWidth - r.width - 8) + "px";
+  deckMenu.style.top = clamp(y, 8, innerHeight - r.height - 8) + "px";
 }
-function openPeek() {
+function hideDeckMenu() { deckMenu.style.display = "none"; }
+document.addEventListener("pointerdown", e => { if (!deckMenu.contains(e.target)) hideDeckMenu(); }, true);
+const DECK_ACTIONS = {
+  draw: () => onClick("deck"),
+  peek: () => openPeekCount(),
+  shuffle: () => { update(() => shuffle(state.deck)); toast("山札をシャッフルしました"); },
+  mana: () => update(() => toTable(state.deck[0], 0.5, 0.83, "mana")),
+  grave: () => update(() => toTable(state.deck[0], 0.9, 0.5, "grave")),
+  shield: () => update(() => toTable(state.deck[0], 0.3, 0.5, "shield")),
+};
+deckMenu.querySelectorAll("[data-deck]").forEach(b => b.onclick = () => {
+  hideDeckMenu();
+  if (!state.deck.length && b.dataset.deck !== "shuffle") { toast("山札がありません"); return; }
+  DECK_ACTIONS[b.dataset.deck]();
+});
+
+// ---------- 山札の上を見る ----------
+// 1) 枚数を決める → 2) 見る。並びはドラッグで自由に入れ替えられ、その順で山札の上／下へ戻せる
+let peek = null, peekPick = null;   // peek: { ids: 表示の順（左が上）, done: 行き先を決めたカード, reveal }
+function peekList() { return peek ? peek.ids.filter(id => !peek.done.includes(id) && state.deck.includes(id)) : []; }
+function openPeekCount() {
+  const n = $("#pcN"); n.max = Math.min(20, state.deck.length); n.value = Math.min(+n.value || 3, n.max);
+  $("#peekCountModal").classList.add("open"); n.focus(); n.select();
+}
+$("#pcMinus").onclick = () => { $("#pcN").value = clamp((+$("#pcN").value || 1) - 1, 1, +$("#pcN").max); };
+$("#pcPlus").onclick = () => { $("#pcN").value = clamp((+$("#pcN").value || 0) + 1, 1, +$("#pcN").max); };
+$("#pcCancel").onclick = () => $("#peekCountModal").classList.remove("open");
+$("#pcOk").onclick = () => {
+  const n = clamp(Math.floor(+$("#pcN").value || 1), 1, Math.min(20, state.deck.length));
+  $("#peekCountModal").classList.remove("open");
+  openPeek(n);
+};
+$("#pcN").addEventListener("keydown", e => { if (e.key === "Enter") $("#pcOk").click(); });
+function openPeek(n) {
   if (!state.deck.length) { toast("山札がありません"); return; }
-  peek = { ids: [], done: [], reveal: false }; setPeekN(3);
+  peek = { ids: state.deck.slice(0, n), done: [], reveal: false }; peekPick = null;
   $("#peekReveal").checked = false;
   $("#peekModal").classList.add("open"); save(); renderPeek();
 }
 function closePeek() { peek = null; peekPick = null; $("#peekModal").classList.remove("open"); save(); render(); }
+let peekDragging = null;
 function renderPeek() {
   if (!peek) return;
   const list = peekList();
   if (peekPick && !list.includes(peekPick)) peekPick = null;
-  $("#peekN").textContent = peek.ids.length;
-  // 1枚でも行き先を決めたら枚数は変えられない
-  $("#peekMinus").disabled = $("#peekPlus").disabled = peek.done.length > 0;
-  $("#peekHint").textContent = list.length ? "左が山札の一番上です。カードを押すと行き先を選べます。" : "見ているカードはもうありません。";
+  $("#peekHint").textContent = list.length
+    ? `左が上です（${list.length}枚）。ドラッグで並べ替え、押すと行き先を選べます。`
+    : "見ているカードはもうありません。";
   const box = $("#peekList"); box.innerHTML = "";
   for (const id of list) {
-    const el = cardEl(state.cards[id], true); el.classList.add("mine");
+    const el = cardEl(state.cards[id], true); el.classList.add("mine"); el.dataset.id = id;
     if (id === peekPick) el.classList.add("selected");
-    el.addEventListener("click", () => { peekPick = peekPick === id ? null : id; renderPeek(); });
+    if (id === peekDragging) el.classList.add("lifted");
+    bindPeekCard(el, id);
     box.appendChild(el);
   }
   $("#peekActions").classList.toggle("hidden", !peekPick);
   if (peekPick) $("#peekPickName").textContent = `「${state.cards[peekPick].name}」を`;
+}
+// 一覧の中でのドラッグ並べ替え（指で動かしている位置に一番近いカードの前後に差し込む）
+function bindPeekCard(el, id) {
+  el.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const sx = e.clientX, sy = e.clientY;
+    let ghost = null;
+    const onMove = ev => {
+      if (!ghost) {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+        ghost = el.cloneNode(true); ghost.classList.remove("selected"); ghost.classList.add("dragging");
+        document.body.appendChild(ghost); peekDragging = id; hidePreview(); renderPeek();
+      }
+      ghost.style.left = ev.clientX + "px"; ghost.style.top = ev.clientY + "px";
+      const others = [...$("#peekList").children].filter(c => c.dataset.id !== id);
+      if (!others.length) return;
+      let best = null, bestD = Infinity;
+      for (const c of others) {
+        const r = c.getBoundingClientRect(), d = Math.hypot(ev.clientX - (r.left + r.width / 2), ev.clientY - (r.top + r.height / 2));
+        if (d < bestD) { bestD = d; best = c; }
+      }
+      const r = best.getBoundingClientRect(), after = ev.clientX > r.left + r.width / 2;
+      const list = peekList().filter(x => x !== id);
+      const at = list.indexOf(best.dataset.id) + (after ? 1 : 0);
+      list.splice(at, 0, id);
+      if (list.join() !== peekList().join()) { peek.ids = list; renderPeek(); schedulePublish(); }
+    };
+    const onUp = () => {
+      removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp);
+      if (!ghost) { peekPick = peekPick === id ? null : id; renderPeek(); return; }
+      ghost.remove(); peekDragging = null; save(); renderPeek();
+    };
+    addEventListener("pointermove", onMove); addEventListener("pointerup", onUp);
+  });
 }
 function toDeckBottom(id) { takeOut(id); state.deck.push(id); }
 const PEEK_MOVES = {
@@ -453,17 +529,19 @@ document.querySelectorAll("#peekActions [data-to]").forEach(b => b.onclick = () 
 document.querySelectorAll("#peekModal [data-rest]").forEach(b => b.onclick = () => {
   const rest = peekList(), to = b.dataset.rest;
   update(() => {
-    if (to === "top") { rest.forEach(takeOut); state.deck.unshift(...rest); }   // 表示の順のまま山札の上へ
-    else if (to === "bottom") rest.forEach(toDeckBottom);
+    if (to === "top") { rest.forEach(takeOut); state.deck.unshift(...rest); }   // 並べた順のまま山札の上へ（左が一番上）
+    else if (to === "bottom") rest.forEach(toDeckBottom);                        // 並べた順のまま山札の下へ（右が一番下）
     else rest.forEach(id => toTable(id, 0.9, 0.5, "grave"));
   });
   closePeek();
 });
-$("#peekMinus").onclick = () => { setPeekN(peek.ids.length - 1); save(); renderPeek(); };
-$("#peekPlus").onclick = () => { setPeekN(peek.ids.length + 1); save(); renderPeek(); };
 $("#peekReveal").onchange = () => { peek.reveal = $("#peekReveal").checked; save(); };
-$("#btnPeek").onclick = openPeek;
-addEventListener("keydown", e => { if (e.key === "Escape" && peek) $("#peekModal [data-rest=top]").click(); });
+addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  hideDeckMenu();
+  if ($("#peekCountModal").classList.contains("open")) $("#pcCancel").click();
+  else if (peek) $("#peekModal [data-rest=top]").click();
+});
 
 // ---------- タップ / 裏返す ----------
 const toolbar = $("#toolbar");
@@ -524,7 +602,6 @@ $("#sleeveFile").onchange = () => {
   img.onerror = () => toast("画像を読み込めませんでした");
   img.src = URL.createObjectURL(f);
 };
-$("#btnShuffle").onclick = () => { update(() => shuffle(state.deck)); toast("山札をシャッフルしました"); };
 $("#btnInvite").onclick = async () => {
   const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(session.room)}&seat=${3 - session.seat}`;
   try { await navigator.clipboard.writeText(url); toast("招待リンクをコピーしました"); } catch (e) { prompt("このリンクを相手に送ってください", url); }
