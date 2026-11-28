@@ -376,16 +376,17 @@ addEventListener("resize", render);
 function bindDrag(el, kind, id) {
   if (kind === "deck") el.addEventListener("contextmenu", e => { e.preventDefault(); openDeckMenu(e.clientX, e.clientY); });
   if (kind === "table") el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); openCardMenu(id); });
+  if (kind === "hand") el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); openHandMenu(id, e.clientX, e.clientY); });
   el.addEventListener("pointerdown", e => {
     if (e.button !== 0) { e.stopPropagation(); return; }   // 右クリックは contextmenu で扱う（選択が外れて描き直されないように）
     e.preventDefault(); e.stopPropagation();
     const sx = e.clientX, sy = e.clientY;
     let ghost = null, longPressed = false;
     // スマホ用：長押しで右クリックと同じメニューを出す（山札は山札のメニュー、場のカードはタップ／裏返す）
-    const lp = kind === "deck" || kind === "table" ? setTimeout(() => {
+    const lp = kind === "deck" || kind === "table" || kind === "hand" ? setTimeout(() => {
       if (ghost) return;
       longPressed = true;
-      if (kind === "deck") openDeckMenu(sx, sy); else openCardMenu(id);
+      if (kind === "deck") openDeckMenu(sx, sy); else if (kind === "hand") openHandMenu(id, sx, sy); else openCardMenu(id);
     }, 550) : null;
     const dragId = kind === "deck" ? state.deck[0] : id;
     const onMove = ev => {
@@ -432,10 +433,17 @@ function shieldUnder(x, y, exceptId) {
   }
   return null;
 }
+// 山札の上半分に落とすと山札の上へ、下半分なら山札の下へ
+function deckSide(y) { const r = $("#myDeck").getBoundingClientRect(); return y > r.top + r.height / 2 ? "bottom" : "top"; }
 function highlightDrop(x, y) {
   const t = dropTarget(x, y);
   $("#handTray").classList.toggle("drop", t === "hand");
-  $("#myDeck")?.classList.toggle("drop", t === "deck");
+  const deckEl = $("#myDeck");
+  if (deckEl) {
+    deckEl.classList.toggle("drop", t === "deck");
+    deckEl.classList.toggle("drop-top", t === "deck" && deckSide(y) === "top");
+    deckEl.classList.toggle("drop-bottom", t === "deck" && deckSide(y) === "bottom");
+  }
   let zone = null;
   if (t === "table") { const r = $("#myHalf").getBoundingClientRect(); zone = zoneAt((x - r.left) / r.width, (y - r.top) / r.height); }
   document.querySelectorAll("#myHalf .guide").forEach(g => g.classList.toggle("hot", g.dataset.key === zone));
@@ -447,7 +455,7 @@ function drop(id, from, x, y) {
   const t = dropTarget(x, y);
   if (!t || (t === from && t !== "table")) { render(); return; }
   update(() => {
-    if (t === "deck") toDeckTop(id);
+    if (t === "deck") { if (deckSide(y) === "bottom") toDeckBottom(id); else toDeckTop(id); }
     else if (t === "hand") toHand(id);
     else {
       const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height;
@@ -509,6 +517,7 @@ const GRAVE_MOVES = {
   mana: id => toTable(id, 0.5, 0.83, "mana"),
   shield: id => toTable(id, 0.3, 0.5, "shield"),
   deckTop: id => toDeckTop(id),
+  deckBottom: id => toDeckBottom(id),
   grave: id => toTable(id, 0.75, 0.5, "grave"),
   hyper: id => toTable(id, 0.97, 0.5, "hyper"),
 };
@@ -668,6 +677,25 @@ function positionToolbar() {
   toolbar.style.top = (r.top - tr.height - 8 < 8 ? r.bottom + 8 : r.top - tr.height - 8) + "px";
 }
 function hideToolbar() { toolbar.style.display = "none"; }
+for (const [btn, fn] of [["#tbTop", toDeckTop], ["#tbBottom", toDeckBottom]]) {
+  $(btn).onclick = e => { e.stopPropagation(); const id = selected; if (!id) return; selected = null; update(() => fn(id)); };
+}
+// 手札のカードの右クリック（長押し）メニュー
+const handMenu = $("#handMenu");
+let handMenuId = null;
+function openHandMenu(id, x, y) {
+  handMenuId = id; hideToolbar(); hideDeckMenu();
+  handMenu.style.display = "flex";
+  const r = handMenu.getBoundingClientRect();
+  handMenu.style.left = clamp(x, 8, innerWidth - r.width - 8) + "px";
+  handMenu.style.top = clamp(y, 8, innerHeight - r.height - 8) + "px";
+}
+function hideHandMenu() { handMenu.style.display = "none"; handMenuId = null; }
+document.addEventListener("pointerdown", e => { if (!handMenu.contains(e.target)) hideHandMenu(); }, true);
+handMenu.querySelectorAll("[data-hand]").forEach(b => b.onclick = () => {
+  const id = handMenuId; hideHandMenu();
+  if (id && state.hand.includes(id)) update(() => (b.dataset.hand === "top" ? toDeckTop : toDeckBottom)(id));
+});
 $("#tbTap").onclick = e => { e.stopPropagation(); if (selected) update(() => state.table[selected].tapped = !state.table[selected].tapped); };
 $("#tbFlip").onclick = e => {
   e.stopPropagation(); if (!selected) return;
