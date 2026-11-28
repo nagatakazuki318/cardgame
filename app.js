@@ -27,10 +27,13 @@ const GUIDES = [
   { key: "hyper", name: "超次元", r: [1.012, 0.345, 1.172, 0.665], outside: true },
   // 一時置き場は左の余白（相手の画面では右）。置いたカードは大きく表示する
   { key: "temp", name: "一時置き場", r: [-0.172, 0.015, -0.012, 0.99], outside: true },
+  // GRゾーン（GR専用の山札）は超次元の下、盤面の外
+  { key: "gr", name: "GR", r: [1.012, 0.68, 1.172, 0.99], outside: true },
   { key: "mana", name: "マナゾーン", r: [0.008, 0.68, 0.992, 0.99] },
 ];
 // この3つの枠に置いたカードは吸いついて自動で並ぶ
 const SNAP = ["shield", "mana", "grave", "hyper", "temp"];
+const GR_POS = { x: 1.092, y: 0.845 };
 const BIG = 1.8;   // 一時置き場のカードの大きさ（ふつうの何倍か）
 const PILES = ["grave", "hyper"];   // 1つの山に重ねて、押すと一覧が開くゾーン
 const PILE_NAME = { grave: "墓地", hyper: "超次元ゾーン" };
@@ -45,13 +48,13 @@ let opp = null, oppOnline = false;
 let selected = null;   // 選択中の場のカードID
 let draggingId = null;
 
-function emptyState() { return { cards: {}, deck: [], hand: [], table: {}, zTop: 1 }; }
+function emptyState() { return { cards: {}, deck: [], gr: [], hand: [], table: {}, zTop: 1 }; }
 let state = emptyState();
 
 const saveKey = () => `cardgame2:${session.room || "solo"}:${session.seat}`;
 function save() { try { localStorage.setItem(saveKey(), JSON.stringify(state)); } catch (e) {} schedulePublish(); }
 function loadLocal() {
-  try { const d = JSON.parse(localStorage.getItem(saveKey())); if (d && d.table) { state = d; return true; } } catch (e) {}
+  try { const d = JSON.parse(localStorage.getItem(saveKey())); if (d && d.table) { state = { ...emptyState(), ...d }; return true; } } catch (e) {}
   return false;
 }
 function update(fn) { fn(); save(); render(); }
@@ -64,6 +67,7 @@ const cardName = id => state.cards[id]?.name ? `「${state.cards[id].name}」` :
 // ---------- カードの移動 ----------
 function takeOut(id) {
   state.deck = state.deck.filter(x => x !== id);
+  state.gr = state.gr.filter(x => x !== id);
   state.hand = state.hand.filter(x => x !== id);
   const was = state.table[id]; delete state.table[id];
   return was;
@@ -138,18 +142,19 @@ function rowsToText(rows) {
   }).join("\n");
 }
 // デッキのテキストを「メイン」と「超次元」に分ける（「## 超次元ゾーン」の行から下が超次元）
-const HYPER_MARK = "## 超次元ゾーン";
+const HYPER_MARK = "## 超次元ゾーン", GR_MARK = "## GRゾーン";
 function splitSections(text) {
-  const main = [], hyper = []; let cur = main;
+  const sec = { main: [], hyper: [], gr: [] }; let cur = sec.main;
   for (const line of String(text || "").split("\n")) {
-    if (/^#+\s*超次元/.test(line.trim())) { cur = hyper; continue; }
+    if (/^#+\s*超次元/.test(line.trim())) { cur = sec.hyper; continue; }
+    if (/^#+\s*GR/i.test(line.trim())) { cur = sec.gr; continue; }
     cur.push(line);
   }
-  return { main: main.join("\n"), hyper: hyper.join("\n") };
+  return { main: sec.main.join("\n"), hyper: sec.hyper.join("\n"), gr: sec.gr.join("\n") };
 }
 function startGame(text) {
   const sec = splitSections(text);
-  const list = parseDeck(sec.main), hyperList = parseDeck(sec.hyper).slice(0, 20);
+  const list = parseDeck(sec.main), hyperList = parseDeck(sec.hyper).slice(0, 20), grList = parseDeck(sec.gr).slice(0, 30);
   if (!list.length) { alert("デッキが空です"); return; }
   try { localStorage.setItem("cardgame:deck", text); } catch (e) {}
   state = emptyState();
@@ -157,6 +162,9 @@ function startGame(text) {
   for (const c of hyperList) { const id = newId(); state.cards[id] = c; toTable(id, 0.97, 0.5, "hyper"); }
   for (const c of list) { const id = newId(); state.cards[id] = c; state.deck.push(id); }
   shuffle(state.deck);
+  // GRのカードは山札とは別にシャッフルしてGRゾーンへ
+  for (const c of grList) { const id = newId(); state.cards[id] = c; state.gr.push(id); }
+  shuffle(state.gr);
   for (let i = 0; i < 5 && state.deck.length; i++) toTable(state.deck[0], 0.1, 0.52, "shield");
   for (let i = 0; i < 5 && state.deck.length; i++) toHand(state.deck[0]);
   selected = null; save(); render();
@@ -165,7 +173,8 @@ function startGame(text) {
 // ---------- 同期（Supabase） ----------
 function publicBoard() {
   return {
-    name: session.name, deck: state.deck.length, hand: state.hand.length, back: mySleeve() || null,
+    name: session.name, deck: state.deck.length, gr: state.gr.length, grOn: state.gr.length > 0 || hasGr(), hand: state.hand.length, back: mySleeve() || null,
+    handIds: [...state.hand],   // 手札の並び（中身は送らない）。相手が手札のカードを選べるように
     points: [...points],   // 選択している相手のカード
     rps,                   // じゃんけん { n: 回数, hand: "g"|"c"|"p"|null }
     // 山札を見ている最中なら枚数を伝える。「相手にも見せる」ときだけカードの中身も送る
@@ -254,8 +263,9 @@ function place(el, x, y, half) {
   el.style.left = x * half.clientWidth + "px";
   el.style.top = y * half.clientHeight + "px";
 }
-function guides(half, mirror, cards) {
+function guides(half, mirror, cards, showGr) {
   for (const { key, name, r: [x0, y0, x1, y1], outside } of GUIDES) {
+    if (key === "gr" && !showGr) continue;   // GRを使わないデッキでは枠を出さない
     const g = document.createElement("div"); g.className = "guide" + (outside ? " outside" : ""); g.dataset.key = key;
     const inZone = cards.filter(c => c.zone === key), n = inZone.length;
     if (key === "shield") {
@@ -331,10 +341,15 @@ function render() {
   // 自分の場
   const me = $("#myHalf"); me.innerHTML = "";
   const mine = Object.entries(state.table).map(([id, t]) => ({ id, ...t }));
-  guides(me, false, mine);
+  const myGrOn = state.gr.length > 0 || hasGr();
+  guides(me, false, mine, myGrOn);
   const myPos = layout(mine, me);
   const deck = pileEl(state.deck.length, "山札"); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
   bindDrag(deck, "deck");
+  if (myGrOn) {
+    const gr = pileEl(state.gr.length, "GR"); gr.id = "myGr"; place(gr, GR_POS.x, GR_POS.y, me); me.appendChild(gr);
+    bindDrag(gr, "gr");
+  }
   for (const [id, t] of Object.entries(state.table)) {
     const el = cardEl({ ...state.cards[id], side: t.side }, t.faceUp || t.peek);
     if (!t.faceUp && t.peek) el.classList.add("self-peek");   // 自分だけ見ている（相手には裏向き）
@@ -353,15 +368,19 @@ function render() {
   for (const id of state.hand) {
     const el = cardEl(state.cards[id], true); el.classList.add("mine"); el.dataset.id = id;
     if (id === draggingId) el.style.visibility = "hidden";
+    if (handPicks.has(id)) el.classList.add("selected");
+    if (opp?.points?.includes(id)) el.classList.add("pointed-by-opp");   // 相手が手札のこのカードを選んでいる
     hand.appendChild(el); bindDrag(el, "hand", id);
   }
+  renderHandActions();
   if (typeof fitHand === "function") fitHand();   // 手札の枚数が変わったらカードの大きさを合わせ直す
 
   // 相手の場（上下左右を反転して表示）
-  const oh = $("#oppHalf"); oh.innerHTML = ""; guides(oh, true, opp?.table || []);
+  const oh = $("#oppHalf"); oh.innerHTML = ""; guides(oh, true, opp?.table || [], !!opp?.grOn);
   const ohand = $("#oppHand"); ohand.innerHTML = "";
   if (opp) {
     const od = pileEl(opp.deck, "相手の山札"); od.classList.add("opp-pile"); place(od, 1 - DECK_POS.x, 1 - DECK_POS.y, oh); oh.appendChild(od);
+    if (opp.grOn) { const og = pileEl(opp.gr, "相手のGR"); og.classList.add("opp-pile"); place(og, 1 - GR_POS.x, 1 - GR_POS.y, oh); oh.appendChild(og); }
     const oppPos = layout(opp.table, oh);
     for (const t of opp.table) {
       const el = cardEl(t, t.faceUp); if (t.tapped) el.classList.add("tapped");
@@ -379,7 +398,16 @@ function render() {
         el.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.stopPropagation(); togglePoint(t.id); });
       }
     }
-    for (let i = 0; i < opp.hand; i++) { const c = cardEl({}, false); c.classList.add("upside-down"); ohand.appendChild(c); }
+    for (let i = 0; i < opp.hand; i++) {
+      const c = cardEl({}, false); c.classList.add("upside-down");
+      const hid = opp.handIds?.[i];
+      if (hid) {   // 相手の手札も押すと選択（中身は見えないまま）
+        if (points.has(hid)) c.classList.add("pointed-by-me");
+        c.style.cursor = "pointer";
+        c.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.stopPropagation(); togglePoint(hid); });
+      }
+      ohand.appendChild(c);
+    }
     $("#oppLabel").textContent = `${opp.name || "相手"}の手札（${opp.hand}枚）`;
     const pk = opp.peek;
     $("#oppPeek").classList.toggle("hidden", !pk);
@@ -402,6 +430,7 @@ addEventListener("resize", render);
 // ---------- ドラッグ / クリック ----------
 function bindDrag(el, kind, id) {
   if (kind === "deck") el.addEventListener("contextmenu", e => { e.preventDefault(); openDeckMenu(e.clientX, e.clientY); });
+  if (kind === "gr") el.addEventListener("contextmenu", e => { e.preventDefault(); openGrMenu(e.clientX, e.clientY); });
   if (kind === "table") el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); openCardMenu(id); });
   if (kind === "hand") el.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); openHandMenu(id, e.clientX, e.clientY); });
   el.addEventListener("pointerdown", e => {
@@ -410,22 +439,23 @@ function bindDrag(el, kind, id) {
     const sx = e.clientX, sy = e.clientY;
     let ghost = null, longPressed = false;
     // スマホ用：長押しで右クリックと同じメニューを出す（山札は山札のメニュー、場のカードはタップ／裏返す）
-    const lp = kind === "deck" || kind === "table" || kind === "hand" ? setTimeout(() => {
+    const lp = ["deck", "gr", "table", "hand"].includes(kind) ? setTimeout(() => {
       if (ghost) return;
       longPressed = true;
-      if (kind === "deck") openDeckMenu(sx, sy); else if (kind === "hand") openHandMenu(id, sx, sy); else openCardMenu(id);
+      if (kind === "deck") openDeckMenu(sx, sy); else if (kind === "gr") openGrMenu(sx, sy);
+      else if (kind === "hand") openHandMenu(id, sx, sy); else openCardMenu(id);
     }, 550) : null;
-    const dragId = kind === "deck" ? state.deck[0] : id;
+    const dragId = kind === "deck" ? state.deck[0] : kind === "gr" ? state.gr[0] : id;
     const onMove = ev => {
       if (!ghost) {
         if (longPressed || Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5 || !dragId) return;
         clearTimeout(lp);
-        ghost = kind === "deck" ? cardEl({}, false) : el.cloneNode(true);
+        ghost = kind === "deck" || kind === "gr" ? cardEl({}, false) : el.cloneNode(true);
         ghost.classList.add("dragging"); ghost.classList.remove("selected", "tapped");
         document.body.appendChild(ghost);
         draggingId = dragId; hideToolbar(); hidePreview();
         if (kind === "grave") $("#graveModal").classList.add("see-through");   // 下の盤面が見えるようにする
-        if (kind !== "deck") el.style.visibility = "hidden";
+        if (kind !== "deck" && kind !== "gr") el.style.visibility = "hidden";
       }
       ghost.style.left = ev.clientX + "px"; ghost.style.top = ev.clientY + "px";
       highlightDrop(ev.clientX, ev.clientY);
@@ -444,8 +474,9 @@ function bindDrag(el, kind, id) {
 }
 const inside = (el, x, y) => { const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
 function dropTarget(x, y) {
-  const deck = $("#myDeck");
+  const deck = $("#myDeck"), gr = $("#myGr");
   if (deck && inside(deck, x, y)) return "deck";
+  if (gr && inside(gr, x, y)) return "gr";
   if (inside($("#handTray"), x, y)) return "hand";
   if (inside($("#myHalf"), x, y)) return "table";
   // 盤面の外にはみ出した枠（超次元・一時置き場）
@@ -461,15 +492,15 @@ function shieldUnder(x, y, exceptId) {
   return null;
 }
 // 山札の上半分に落とすと山札の上へ、下半分なら山札の下へ
-function deckSide(y) { const r = $("#myDeck").getBoundingClientRect(); return y > r.top + r.height / 2 ? "bottom" : "top"; }
+function deckSide(y, sel = "#myDeck") { const r = $(sel).getBoundingClientRect(); return y > r.top + r.height / 2 ? "bottom" : "top"; }
 function highlightDrop(x, y) {
   const t = dropTarget(x, y);
   $("#handTray").classList.toggle("drop", t === "hand");
-  const deckEl = $("#myDeck");
-  if (deckEl) {
-    deckEl.classList.toggle("drop", t === "deck");
-    deckEl.classList.toggle("drop-top", t === "deck" && deckSide(y) === "top");
-    deckEl.classList.toggle("drop-bottom", t === "deck" && deckSide(y) === "bottom");
+  for (const [sel, key] of [["#myDeck", "deck"], ["#myGr", "gr"]]) {
+    const el = $(sel); if (!el) continue;
+    el.classList.toggle("drop", t === key);
+    el.classList.toggle("drop-top", t === key && deckSide(y, sel) === "top");
+    el.classList.toggle("drop-bottom", t === key && deckSide(y, sel) === "bottom");
   }
   let zone = null;
   if (t === "table") { const r = $("#myHalf").getBoundingClientRect(); zone = zoneAt((x - r.left) / r.width, (y - r.top) / r.height); }
@@ -483,6 +514,7 @@ function drop(id, from, x, y) {
   if (!t || (t === from && t !== "table")) { render(); return; }
   update(() => {
     if (t === "deck") { if (deckSide(y) === "bottom") toDeckBottom(id); else toDeckTop(id); }
+    else if (t === "gr") { takeOut(id); if (deckSide(y, "#myGr") === "bottom") state.gr.push(id); else state.gr.unshift(id); }
     else if (t === "hand") toHand(id);
     else {
       const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height;
@@ -496,6 +528,11 @@ function onClick(kind, id) {
   if (kind === "deck") {
     if (!state.deck.length) { toast("山札がありません"); return; }
     update(() => toHand(state.deck[0]));
+  } else if (kind === "gr") {
+    grSummon();
+  } else if (kind === "hand") {
+    if (handPicks.has(id)) handPicks.delete(id); else handPicks.add(id);   // 手札は押すと選択（何枚でも）
+    render();
   } else if (kind === "grave") {
     if (gravePicks.has(id)) gravePicks.delete(id); else gravePicks.add(id);
     renderGrave();
@@ -522,13 +559,13 @@ function togglePoint(id) {
 function clearPoints() { if (!points.size) return; points.clear(); schedulePublish(); render(); }
 // 相手の場からなくなったカードは選択から外す
 function prunePoints() {
-  const ids = new Set((opp?.table || []).filter(t => !PILES.includes(t.zone)).map(t => t.id));
+  const ids = new Set([...(opp?.table || []).filter(t => !PILES.includes(t.zone)).map(t => t.id), ...(opp?.handIds || [])]);
   let changed = false;
   for (const id of [...points]) if (!ids.has(id)) { points.delete(id); changed = true; }
   if (changed) schedulePublish();
 }
 function renderPointBar() {
-  const bar = $("#pointBar"), mine = points.size, theirs = (opp?.points || []).filter(id => state.table[id]).length;
+  const bar = $("#pointBar"), mine = points.size, theirs = (opp?.points || []).filter(id => state.table[id] || state.hand.includes(id)).length;
   bar.classList.toggle("hidden", !mine && !theirs);
   $("#pointMine").classList.toggle("hidden", !mine);
   $("#pointMineText").textContent = `相手のカードを${mine}枚選択中`;
@@ -582,6 +619,54 @@ $("#btnRps").onclick = () => openRps(false);
 $("#rpsAgain").onclick = () => openRps(true);
 $("#rpsClose").onclick = () => { rpsClosedN = rps?.n ?? -1; $("#rpsModal").classList.remove("open"); };
 
+// ---------- GRゾーン ----------
+function hasGr() { try { return /^#+\s*GR/im.test(savedDeck() || ""); } catch (e) { return false; } }
+function grSummon() {
+  if (!state.gr.length) { toast("GRゾーンにカードがありません"); return; }
+  update(() => { const id = state.gr[0]; toTable(id, 0.5 + (Math.random() - 0.5) * 0.5, 0.17); state.table[id].faceUp = true; });
+}
+const grMenu = $("#grMenu");
+function openGrMenu(x, y) {
+  hideToolbar(); grMenu.style.display = "flex";
+  const r = grMenu.getBoundingClientRect();
+  grMenu.style.left = clamp(x, 8, innerWidth - r.width - 8) + "px";
+  grMenu.style.top = clamp(y, 8, innerHeight - r.height - 8) + "px";
+}
+document.addEventListener("pointerdown", e => { if (!grMenu.contains(e.target)) grMenu.style.display = "none"; }, true);
+grMenu.querySelectorAll("[data-gr]").forEach(b => b.onclick = () => {
+  grMenu.style.display = "none";
+  if (!state.gr.length) { toast("GRゾーンにカードがありません"); return; }
+  ({ summon: grSummon,
+     shuffle: () => { update(() => shuffle(state.gr)); toast("GRゾーンをシャッフルしました"); },
+     temp: () => update(() => toTemp(state.gr[0])) })[b.dataset.gr]();
+});
+
+// ---------- 手札の選択 ----------
+const handPicks = new Set();
+function renderHandActions() {
+  for (const id of [...handPicks]) if (!state.hand.includes(id)) handPicks.delete(id);
+  $("#handActions").classList.toggle("hidden", !handPicks.size);
+  if (handPicks.size) $("#handPickName").textContent = handPicks.size === 1 ? `${cardName([...handPicks][0])}を` : `${handPicks.size}枚を`;
+}
+const HAND_MOVES = {
+  temp: id => toTemp(id),
+  battle: id => toTable(id, 0.5 + (Math.random() - 0.5) * 0.5, 0.17),
+  mana: id => toTable(id, 0.5, 0.83, "mana"),
+  grave: id => toTable(id, 0.75, 0.5, "grave"),
+  shield: id => toTable(id, 0.3, 0.5, "shield"),
+  deckTop: id => toDeckTop(id),
+  deckBottom: id => toDeckBottom(id),
+};
+document.querySelectorAll("#handActions [data-hto]").forEach(b => b.onclick = () => {
+  const to = b.dataset.hto, ids = state.hand.filter(id => handPicks.has(id));
+  handPicks.clear();
+  if (to === "clear" || !ids.length) { render(); return; }
+  update(() => {
+    if (to === "shuffleBottom") { shuffle(ids); ids.forEach(toDeckBottom); }
+    else (to === "deckTop" ? ids.slice().reverse() : ids).forEach(HAND_MOVES[to]);
+  });
+});
+
 // ---------- 墓地の一覧 ----------
 let graveView = null, graveZone = "grave";   // graveView: "me" | "opp"、graveZone: "grave" | "hyper"
 const gravePicks = new Set();   // 一覧で選んでいるカード（何枚でも選べる）
@@ -622,6 +707,7 @@ const GRAVE_MOVES = {
   deckBottom: id => toDeckBottom(id),
   grave: id => toTable(id, 0.75, 0.5, "grave"),
   hyper: id => toTable(id, 0.97, 0.5, "hyper"),
+  temp: id => toTemp(id),
 };
 document.querySelectorAll("#graveActions [data-to]").forEach(b => b.onclick = () => {
   // 一覧の並び（左＝上）のまま動かす。山札の上へは、左のカードが一番上になるよう逆から積む
@@ -661,6 +747,7 @@ const DECK_ACTIONS = {
   mana: () => update(() => toTable(state.deck[0], 0.5, 0.83, "mana")),
   grave: () => update(() => toTable(state.deck[0], 0.9, 0.5, "grave")),
   shield: () => update(() => toTable(state.deck[0], 0.3, 0.5, "shield")),
+  temp: () => update(() => toTemp(state.deck[0])),
 };
 deckMenu.querySelectorAll("[data-deck]").forEach(b => b.onclick = () => {
   hideDeckMenu();
@@ -747,6 +834,7 @@ function bindPeekCard(el, id) {
   });
 }
 function toDeckBottom(id) { takeOut(id); state.deck.push(id); }
+function toTemp(id) { toTable(id, -0.09, 0.5, "temp"); }
 const PEEK_MOVES = {
   hand: id => toHand(id),
   mana: id => toTable(id, 0.5, 0.83, "mana"),
@@ -755,6 +843,7 @@ const PEEK_MOVES = {
   battle: id => { toTable(id, 0.5 + (Math.random() - 0.5) * 0.5, 0.17); state.table[id].faceUp = true; },
   top: id => { toDeckTop(id); peek.done.push(id); },
   bottom: id => { toDeckBottom(id); peek.done.push(id); },
+  temp: id => toTemp(id),
 };
 document.querySelectorAll("#peekActions [data-to]").forEach(b => b.onclick = () => {
   const id = peekPick; if (!id) return;
@@ -794,7 +883,7 @@ function positionToolbar() {
 }
 function hideToolbar() { toolbar.style.display = "none"; }
 $("#tbPeek").onclick = e => { e.stopPropagation(); const t = selected && state.table[selected]; if (t) update(() => t.peek = !t.peek); };
-for (const [btn, fn] of [["#tbTop", toDeckTop], ["#tbBottom", toDeckBottom]]) {
+for (const [btn, fn] of [["#tbTop", toDeckTop], ["#tbBottom", toDeckBottom], ["#tbTemp", id => toTemp(id)]]) {
   $(btn).onclick = e => { e.stopPropagation(); const id = selected; if (!id) return; selected = null; update(() => fn(id)); };
 }
 // 手札のカードの右クリック（長押し）メニュー
@@ -811,7 +900,7 @@ function hideHandMenu() { handMenu.style.display = "none"; handMenuId = null; }
 document.addEventListener("pointerdown", e => { if (!handMenu.contains(e.target)) hideHandMenu(); }, true);
 handMenu.querySelectorAll("[data-hand]").forEach(b => b.onclick = () => {
   const id = handMenuId; hideHandMenu();
-  if (id && state.hand.includes(id)) update(() => (b.dataset.hand === "top" ? toDeckTop : toDeckBottom)(id));
+  if (id && state.hand.includes(id)) update(() => ({ top: toDeckTop, bottom: toDeckBottom, temp: toTemp })[b.dataset.hand](id));
 });
 $("#tbTap").onclick = e => { e.stopPropagation(); if (selected) update(() => state.table[selected].tapped = !state.table[selected].tapped); };
 $("#tbFlip").onclick = e => {
@@ -835,7 +924,8 @@ function fitHand() {
   const tray = $("#handTray");
   if (!handPrefs.floating) return;
   const n = Math.max(1, state.hand.length);
-  const W = tray.clientWidth - PAD, H = tray.clientHeight - HEAD - PAD;
+  const acts = $("#handActions"), actH = acts.classList.contains("hidden") ? 0 : acts.offsetHeight + 8;
+  const W = tray.clientWidth - PAD, H = tray.clientHeight - HEAD - PAD - actH;
   let best = 30;
   for (let rows = 1; rows <= n; rows++) {
     const cols = Math.ceil(n / rows);
@@ -905,21 +995,21 @@ applyHandPrefs();
 // ---------- 設定 / ルーム ----------
 // デッキ設定：「枚数・カード名・画像URL」の表で入力（メインデッキと超次元ゾーンの2つ）。テキストでまとめて貼り付けもできる
 const setupModal = $("#setupModal"), deckText = $("#deckText");
-let deckRows = { main: [], hyper: [] }, textMode = false;
-const TBODY = { main: "#deckRows", hyper: "#hyperRows" };
+let deckRows = { main: [], hyper: [], gr: [] }, textMode = false;
+const TBODY = { main: "#deckRows", hyper: "#hyperRows", gr: "#grRows" };
 function savedDeck() { try { return localStorage.getItem("cardgame:deck"); } catch (e) { return null; } }
 const countRows = rows => rows.reduce((a, r) => a + (r.name || r.img ? Math.max(0, r.n | 0) : 0), 0);
 function editorText() {
   if (textMode) return deckText.value;
-  const hyper = rowsToText(deckRows.hyper);
-  return rowsToText(deckRows.main) + (hyper ? `\n${HYPER_MARK}\n${hyper}` : "");
+  const hyper = rowsToText(deckRows.hyper), gr = rowsToText(deckRows.gr);
+  return rowsToText(deckRows.main) + (hyper ? `\n${HYPER_MARK}\n${hyper}` : "") + (gr ? `\n${GR_MARK}\n${gr}` : "");
 }
 function updateCount() {
-  const sec = splitSections(editorText()), n = parseDeck(sec.main).length, h = parseDeck(sec.hyper).length;
-  $("#deckCount").textContent = `メインデッキ ${n} 枚 ／ 超次元ゾーン ${h} 枚` + (n > 120 ? "（メインは120枚まで）" : "") + (h > 20 ? "（超次元は20枚まで）" : "");
+  const sec = splitSections(editorText()), n = parseDeck(sec.main).length, h = parseDeck(sec.hyper).length, g = parseDeck(sec.gr).length;
+  $("#deckCount").textContent = `メインデッキ ${n} 枚 ／ 超次元ゾーン ${h} 枚 ／ GRゾーン ${g} 枚` + (n > 120 ? "（メインは120枚まで）" : "") + (h > 20 ? "（超次元は20枚まで）" : "") + (g > 30 ? "（GRは30枚まで）" : "");
 }
 function renderDeckRows() {
-  for (const key of ["main", "hyper"]) {
+  for (const key of ["main", "hyper", "gr"]) {
     const body = $(TBODY[key]); body.innerHTML = "";
     deckRows[key].forEach((r, i) => {
       const tr = document.createElement("tr");
@@ -949,7 +1039,7 @@ function renderDeckRows() {
 }
 function loadEditor(text) {
   const sec = splitSections(text);
-  deckRows = { main: parseRows(sec.main), hyper: parseRows(sec.hyper) };
+  deckRows = { main: parseRows(sec.main), hyper: parseRows(sec.hyper), gr: parseRows(sec.gr) };
   if (!deckRows.main.length) deckRows.main.push({ n: 4, name: "", img: "" });
 }
 function setTextMode(on) {
@@ -966,7 +1056,7 @@ $("#btnSetup").onclick = () => {
   loadEditor(savedDeck() || SAMPLE_DECK);
   renderDeckRows(); setupModal.classList.add("open");
 };
-for (const [btn, key] of [["#btnAddRow", "main"], ["#btnAddHyper", "hyper"]]) {
+for (const [btn, key] of [["#btnAddRow", "main"], ["#btnAddHyper", "hyper"], ["#btnAddGr", "gr"]]) {
   $(btn).onclick = () => { deckRows[key].push({ n: 1, name: "", img: "" }); renderDeckRows(); $(`${TBODY[key]} tr:last-child .d-name`)?.focus(); };
 }
 $("#btnTextMode").onclick = () => setTextMode(!textMode);

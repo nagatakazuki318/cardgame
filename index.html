@@ -48,6 +48,18 @@
         <button id="btnFloatHand">別ウィンドウ</button>
       </span>
     </div>
+    <div class="btns hidden" id="handActions">
+      <span id="handPickName"></span>
+      <button data-hto="temp">一時置き場へ</button>
+      <button data-hto="battle">バトルゾーンへ</button>
+      <button data-hto="mana">マナへ</button>
+      <button data-hto="grave">墓地へ</button>
+      <button data-hto="shield">シールドへ</button>
+      <button data-hto="deckTop">山札の上へ</button>
+      <button data-hto="deckBottom">山札の下へ</button>
+      <button data-hto="shuffleBottom">シャッフルして山札の下へ</button>
+      <button data-hto="clear">選択を外す</button>
+    </div>
     <div class="tray-cards" id="hand"></div>
   </div>
   <div class="hint">カードはドラッグで自由に動かせます。シールド・マナ・墓地の枠に置くと吸いついて並びます。シールドの上に落とすと重ねられます。バトルゾーンとマナのカードはクリックでタップ、右クリック（スマホは長押し）で「タップ」「裏返す」が出ます。山札はクリックで1枚引けます。右クリック（スマホは長押し）で山札のメニューが出ます。</div>
@@ -58,11 +70,13 @@
   <button id="tbFlip">裏返す</button>
   <button id="tbTop">山札の上へ</button>
   <button id="tbBottom">山札の下へ</button>
+  <button id="tbTemp">一時置き場へ</button>
   <button id="tbPeek">自分だけ見る</button>
 </div>
 <div id="handMenu" class="ctxmenu">
   <button data-hand="top">山札の上へ</button>
   <button data-hand="bottom">山札の下へ</button>
+  <button data-hand="temp">一時置き場へ</button>
 </div>
 <div class="toast" id="toast"></div>
 <div id="preview"></div>
@@ -102,12 +116,19 @@
       <button data-to="deckBottom">山札の下へ</button>
       <button data-to="grave">墓地へ</button>
       <button data-to="hyper">超次元へ</button>
+      <button data-to="temp">一時置き場へ</button>
       <button data-to="shuffleBottom" class="primary">シャッフルして山札の下へ</button>
     </div>
     <div class="btns" style="justify-content:flex-end; margin-top:10px">
       <button id="btnCloseGrave">閉じる</button>
     </div>
   </div>
+</div>
+
+<div id="grMenu" class="ctxmenu">
+  <button data-gr="summon">GR召喚（上から1枚をバトルゾーンへ）</button>
+  <button data-gr="shuffle">GRゾーンをシャッフル</button>
+  <button data-gr="temp">上から1枚を一時置き場へ</button>
 </div>
 
 <div id="deckMenu" class="ctxmenu">
@@ -118,6 +139,7 @@
   <button data-deck="mana">上から1枚をマナへ</button>
   <button data-deck="grave">上から1枚を墓地へ</button>
   <button data-deck="shield">上から1枚をシールドへ</button>
+  <button data-deck="temp">上から1枚を一時置き場へ</button>
 </div>
 
 <div class="modal-bg" id="peekCountModal">
@@ -152,6 +174,7 @@
       <button data-to="battle">バトルゾーンへ</button>
       <button data-to="top">山札の上へ</button>
       <button data-to="bottom">山札の下へ</button>
+      <button data-to="temp">一時置き場へ</button>
     </div>
     <div class="btns" style="margin-top:12px; align-items:center">
       <span class="hint" style="margin:0">残りのカードを：</span>
@@ -199,8 +222,14 @@
         <tbody id="hyperRows"></tbody>
       </table>
       <button id="btnAddHyper">＋ 行を追加</button>
+      <h4 class="deck-sec">GRゾーン <span class="hint">（山札とは別にシャッフルして、GRゾーンに裏向きで置きます）</span></h4>
+      <table class="deck-table">
+        <thead><tr><th>枚数</th><th>カード名</th><th>画像のURL</th><th></th></tr></thead>
+        <tbody id="grRows"></tbody>
+      </table>
+      <button id="btnAddGr">＋ 行を追加</button>
     </div>
-    <textarea id="deckText" class="hidden" placeholder="1行に「枚数 カード名 / / / 画像URL」、または表計算ソフトから「枚数・カード名・URL」の列をそのまま貼り付け。「## 超次元ゾーン」の行から下は超次元のカードになります"></textarea>
+    <textarea id="deckText" class="hidden" placeholder="1行に「枚数 カード名 / / / 画像URL」、または表計算ソフトから「枚数・カード名・URL」の列をそのまま貼り付け。「## 超次元ゾーン」「## GRゾーン」の行から下はそれぞれのゾーンのカードになります"></textarea>
     <div class="btns" style="justify-content:space-between; align-items:center; margin-top:6px">
       <span class="hint" id="deckCount" style="margin:0"></span>
       <button id="btnTextMode">テキストで貼り付け</button>
