@@ -162,6 +162,7 @@ function startGame(text) {
 function publicBoard() {
   return {
     name: session.name, deck: state.deck.length, hand: state.hand.length, back: mySleeve() || null,
+    points: [...points],   // 選択している相手のカード
     // 山札を見ている最中なら枚数を伝える。「相手にも見せる」ときだけカードの中身も送る
     peek: peek ? { n: peekList().length, cards: peek.reveal ? peekList().map(id => state.cards[id]) : null } : null,
     table: Object.entries(state.table).map(([id, t]) => {
@@ -198,7 +199,7 @@ function connect() {
   };
   channel = sb.channel("cardgame:" + session.room, { config: { presence: { key: String(session.seat) } } })
     .on("postgres_changes", { event: "*", schema: "public", table: CFG.table, filter: `room=eq.${session.room}` }, p => {
-      if (p.new && p.new.seat === other && p.new.board.table) { opp = p.new.board; render(); }
+      if (p.new && p.new.seat === other && p.new.board.table) { opp = p.new.board; prunePoints(); render(); }
     })
     .on("presence", { event: "sync" }, () => { oppOnline = !!channel.presenceState()[String(other)]; renderStatus(); })
     .on("presence", { event: "join" }, ({ key }) => { if (key === String(other)) { schedulePublish(); fetchOpp(); } })
@@ -325,6 +326,7 @@ function render() {
   for (const [id, t] of Object.entries(state.table)) {
     const el = cardEl({ ...state.cards[id], side: t.side }, t.faceUp);
     el.classList.add("mine"); if (t.tapped) el.classList.add("tapped"); if (id === selected) el.classList.add("selected");
+    if (opp?.points?.includes(id)) el.classList.add("pointed-by-opp");   // 相手がこのカードを選択している
     if (t.zone === "mana") el.classList.add("mana");
     if (id === draggingId) el.style.visibility = "hidden";
     const p = myPos[id];
@@ -355,6 +357,12 @@ function render() {
       const p = oppPos[t.id];
       el.style.zIndex = p.zi; place(el, 1 - p.x, 1 - p.y, oh); oh.appendChild(el);
       if (PILES.includes(t.zone)) { el.style.cursor = "pointer"; el.addEventListener("click", () => openGrave("opp", t.zone)); }
+      else {
+        // 相手のカードは押すと選択／解除（相手の画面でも分かるように送る）
+        if (points.has(t.id)) el.classList.add("pointed-by-me");
+        el.style.cursor = "pointer";
+        el.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.stopPropagation(); togglePoint(t.id); });
+      }
     }
     for (let i = 0; i < opp.hand; i++) ohand.appendChild(cardEl({}, false));
     $("#oppLabel").textContent = `${opp.name || "相手"}の手札（${opp.hand}枚）`;
@@ -369,6 +377,7 @@ function render() {
     $("#oppLabel").textContent = "相手はまだ入室していません";
   }
   renderStatus();
+  renderPointBar();
   positionToolbar();
   if (graveView) renderGrave();
 }
@@ -486,6 +495,31 @@ function openCardMenu(id) {
   if (!state.table[id]) return;
   selected = selected === id ? null : id; render();
 }
+
+// ---------- 相手のカードの選択 ----------
+const points = new Set();
+function togglePoint(id) {
+  if (points.has(id)) points.delete(id); else points.add(id);
+  selected = null; schedulePublish(); render();
+}
+function clearPoints() { if (!points.size) return; points.clear(); schedulePublish(); render(); }
+// 相手の場からなくなったカードは選択から外す
+function prunePoints() {
+  const ids = new Set((opp?.table || []).filter(t => !PILES.includes(t.zone)).map(t => t.id));
+  let changed = false;
+  for (const id of [...points]) if (!ids.has(id)) { points.delete(id); changed = true; }
+  if (changed) schedulePublish();
+}
+function renderPointBar() {
+  const bar = $("#pointBar"), mine = points.size, theirs = (opp?.points || []).filter(id => state.table[id]).length;
+  bar.classList.toggle("hidden", !mine && !theirs);
+  $("#pointMine").classList.toggle("hidden", !mine);
+  $("#pointMineText").textContent = `相手のカードを${mine}枚選択中`;
+  $("#pointTheirs").classList.toggle("hidden", !theirs);
+  $("#pointTheirs").textContent = `${opp?.name || "相手"}があなたのカードを${theirs}枚選択中`;
+}
+$("#btnClearPoints").onclick = clearPoints;
+addEventListener("keydown", e => { if (e.key === "Escape") clearPoints(); });
 
 // ---------- 墓地の一覧 ----------
 let graveView = null, graveZone = "grave", gravePick = null;   // graveView: "me" | "opp"、graveZone: "grave" | "hyper"
