@@ -1207,13 +1207,14 @@ function renderDeckRows() {
       const tr = document.createElement("tr");
       const urlCell = cls => `<td><div class="d-url-cell"><input type="text" class="${cls}" placeholder="https://..."><img class="d-thumb" alt=""></div></td>`;
       tr.innerHTML = `<td><input type="number" min="1" max="60" class="d-n"></td>
-        <td><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）"></td>
+        <td><div class="d-name-cell"><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）">${key === "main" ? `<button class="d-d2" title="D2フィールド（バトルゾーンで横向きに置く）">D2</button>` : ""}</div></td>
         ${urlCell("d-img")}${key === "hyper" ? urlCell("d-img2") : ""}
-        ${key === "main" ? `<td class="d-d2-cell"><input type="checkbox" class="d-d2" title="D2フィールド（バトルゾーンで横向きに置く）"></td>` : ""}
         <td><button class="d-del" title="この行を消す">×</button></td>`;
       const n = tr.querySelector(".d-n"), name = tr.querySelector(".d-name");
       n.value = r.n; name.value = r.name;
-      const d2 = tr.querySelector(".d-d2"); if (d2) { d2.checked = !!r.d2; d2.onchange = () => { r.d2 = d2.checked; }; }
+      // D2フィールドの印：ふだんは隠れていて、行にマウスを乗せる・入力中・印が付いているときだけ出る
+      const d2 = tr.querySelector(".d-d2");
+      if (d2) { d2.classList.toggle("on", !!r.d2); d2.onclick = () => { r.d2 = !r.d2; d2.classList.toggle("on", r.d2); }; }
       n.oninput = () => { r.n = clamp(parseInt(n.value) || 0, 0, 60); updateCount(); };
       name.oninput = () => { r.name = name.value; updateCount(); };
       // 画像URLの欄（超次元は表面と裏面の2つ）。正しいURLなら横に小さく画像を出す
