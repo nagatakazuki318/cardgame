@@ -97,7 +97,8 @@ function toTable(id, x, y, zone = null, slot = null) {
   if (zone === "mana" || PILES.includes(zone)) faceUp = true;
   state.table[id] = {
     x: clamp(x, 0.03, 0.97), y: clamp(y, 0.04, 0.96), z: ++state.zTop, zone,
-    tapped: was && !PILES.includes(zone) && zone !== "shield" ? was.tapped : false,
+    // D2フィールドの「発動」（180°）はバトルゾーンを出たら戻す
+    tapped: was && !PILES.includes(zone) && zone !== "shield" && !(zone && state.cards[id].d2) ? was.tapped : false,
     faceUp,
     // シールドは「どの山に重なっているか」を slot で持つ（1枚だけなら自分のID）
     slot: zone === "shield" ? (slot || id) : null,
@@ -138,15 +139,17 @@ function parseRows(text) {
       urls.unshift(u[1]); line = line.slice(0, u.index + u[0].indexOf(u[1])).replace(/[\s\/]+$/, "");
     }
     const img = urls[0] || "", img2 = urls[1] || "";
+    // 行の頭の「[D2]」は D2フィールドの印（バトルゾーンで横向きに置く）
+    const d2m = line.match(/^[\[【]\s*D2\s*[\]】]\s*/i); if (d2m) line = line.slice(d2m[0].length);
     const [name = "", cost, civ] = line.split("/").map(s => s.trim());
     if (!name && !img) continue;   // 「枚数 画像URL」だけでもOK
-    rows.push({ n: count, name: name.slice(0, 40), cost: (cost || "").slice(0, 3), civ: civ || "", img, img2 });
+    rows.push({ n: count, name: name.slice(0, 40), cost: (cost || "").slice(0, 3), civ: civ || "", img, img2, d2: !!d2m });
   }
   return rows;
 }
 function parseDeck(text) {
   const list = [];
-  for (const r of parseRows(text)) for (let i = 0; i < Math.min(r.n, 60); i++) list.push({ name: r.name, cost: r.cost, civ: r.civ, img: r.img, img2: r.img2 || "" });
+  for (const r of parseRows(text)) for (let i = 0; i < Math.min(r.n, 60); i++) list.push({ name: r.name, cost: r.cost, civ: r.civ, img: r.img, img2: r.img2 || "", ...(r.d2 ? { d2: true } : {}) });
   return list.slice(0, 120);
 }
 // 行 → テキスト（保存用。読み込みは parseRows）
@@ -155,7 +158,7 @@ function rowsToText(rows) {
     const name = (r.name || "").replace(/\//g, "／");
     const extra = r.cost || r.civ ? ` / ${r.cost || ""} / ${r.civ || ""}` : "";
     const imgs = r.img ? r.img + (r.img2 ? " / " + r.img2 : "") : "";
-    return [r.n, name ? name + extra + (imgs ? (extra ? " / " : " / / / ") + imgs : "") : imgs].join(" ");
+    return [r.n, (r.d2 ? "[D2] " : "") + (name ? name + extra + (imgs ? (extra ? " / " : " / / / ") + imgs : "") : imgs)].join(" ");
   }).join("\n");
 }
 // デッキのテキストを「メイン」と「超次元」に分ける（「## 超次元ゾーン」の行から下が超次元）
@@ -247,7 +250,7 @@ function renderStatus() {
 // ---------- 描画 ----------
 function cardEl(c, faceVisible) {
   const el = document.createElement("div");
-  el.className = "card" + (faceVisible ? "" : " back" + (c.gr ? " gr-back" : ""));
+  el.className = "card" + (faceVisible ? (c.d2 ? " d2" : "") : " back" + (c.gr ? " gr-back" : ""));
   if (faceVisible) {
     el.innerHTML = `<div class="civ" style="background:${CIV[c.civ] || "#999"}"></div><div class="name"></div>${c.cost ? `<div class="cost"></div>` : ""}`;
     el.querySelector(".name").textContent = c.name || "（画像なし）";
@@ -273,6 +276,7 @@ function showPreview(c) {
   if (draggingId) return;
   const p = $("#preview"); p.innerHTML = "";
   const img = document.createElement("img"); img.src = shownImg(c); img.alt = c.name || "カード"; img.referrerPolicy = "no-referrer";
+  p.classList.toggle("d2", !!c.d2);   // D2フィールドは横向きで大きく出す
   p.appendChild(img); p.style.display = "block";
 }
 function hidePreview() { $("#preview").style.display = "none"; }
@@ -379,6 +383,7 @@ function render() {
     if (tableSel.has(id)) el.classList.add("multi-sel");
     if (opp?.points?.includes(id)) el.classList.add("pointed-by-opp");   // 相手がこのカードを選択している
     if (t.zone === "mana") el.classList.add("mana");
+    if (t.faceUp && !t.zone) el.classList.add("bz");   // D2フィールドはバトルゾーンで横向きに置く
     if (id === draggingId) el.style.visibility = "hidden";
     const p = myPos[id];
     el.style.zIndex = p.zi; el.dataset.id = id; place(el, p.x, p.y, me); me.appendChild(el);
@@ -410,6 +415,7 @@ function render() {
       // ただしマナは持ち主が逆さに置いているので、こちらからは正しい向きに見える
       // 一時置き場のカードは相手にも読めるよう、大きく正しい向きで出す
       if (t.zone === "temp") el.classList.add("big"); else el.classList.add(t.zone === "mana" ? "opp-mana" : "opp-card");
+      if (t.faceUp && !t.zone) el.classList.add("bz");
       const p = oppPos[t.id];
       el.style.zIndex = p.zi; if (!PILES.includes(t.zone)) el.dataset.oid = t.id; place(el, 1 - p.x, 1 - p.y, oh); oh.appendChild(el);
       if (PILES.includes(t.zone)) { el.style.cursor = "pointer"; el.addEventListener("click", () => openGrave("opp", t.zone)); }
@@ -1024,7 +1030,8 @@ function positionToolbar() {
   const el = selected && state.table[selected] && document.querySelector(`#myHalf .card[data-id="${selected}"]`);
   if (!el) { hideToolbar(); return; }
   const t = state.table[selected];
-  $("#tbTap").textContent = t.tapped ? "アンタップ" : "タップ";
+  const field = t.faceUp && !t.zone && state.cards[selected].d2;   // D2フィールドはタップでなく発動（180°回す）
+  $("#tbTap").textContent = field ? (t.tapped ? "発動前に戻す" : "発動（180°回す）") : (t.tapped ? "アンタップ" : "タップ");
   $("#tbPeek").classList.toggle("hidden", t.faceUp);
   $("#tbPeek").textContent = t.peek ? "見るのをやめる" : "自分だけ見る";
   $("#tbFlip").textContent = isTwoSided(state.cards[selected]) && t.faceUp ? (t.side ? "表面にする" : "裏面にする") : (t.faceUp ? "裏にする" : "表にする");
@@ -1202,9 +1209,11 @@ function renderDeckRows() {
       tr.innerHTML = `<td><input type="number" min="1" max="60" class="d-n"></td>
         <td><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）"></td>
         ${urlCell("d-img")}${key === "hyper" ? urlCell("d-img2") : ""}
+        ${key === "main" ? `<td class="d-d2-cell"><input type="checkbox" class="d-d2" title="D2フィールド（バトルゾーンで横向きに置く）"></td>` : ""}
         <td><button class="d-del" title="この行を消す">×</button></td>`;
       const n = tr.querySelector(".d-n"), name = tr.querySelector(".d-name");
       n.value = r.n; name.value = r.name;
+      const d2 = tr.querySelector(".d-d2"); if (d2) { d2.checked = !!r.d2; d2.onchange = () => { r.d2 = d2.checked; }; }
       n.oninput = () => { r.n = clamp(parseInt(n.value) || 0, 0, 60); updateCount(); };
       name.oninput = () => { r.name = name.value; updateCount(); };
       // 画像URLの欄（超次元は表面と裏面の2つ）。正しいURLなら横に小さく画像を出す
