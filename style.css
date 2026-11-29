@@ -246,3 +246,5 @@ tr:hover .d-d2, tr:focus-within .d-d2 { opacity: .5; }
 body.spectating #btnUndo, body.spectating #btnSetup, body.spectating #btnSleeve, body.spectating #btnRps,
 body.spectating #btnInvite, body.spectating #btnWatchLink, body.spectating #btnPointAll,
 body.spectating #handHead .btns, body.spectating #handActions, body.spectating #selBar, body.spectating #pointBar { display: none !important; }
+/* 観戦中は上のプレイヤーの手札もふつうの大きさで見せる */
+body.spectating .opp-tray .card { width: var(--cw); height: var(--ch); }
