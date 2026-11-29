@@ -235,3 +235,14 @@ tr:hover .d-d2, tr:focus-within .d-d2 { opacity: .5; }
 #preview.d2 { width: min(500px, 55vw); aspect-ratio: 1.4; container-type: size; }
 #preview.d2 img { position: absolute; left: 50%; top: 50%; width: 100cqh; height: 100cqw; max-width: none; object-fit: cover;
   transform: translate(-50%, -50%) rotate(-90deg); }
+/* ロビーの部屋一覧 */
+#roomList { max-height: 40vh; overflow-y: auto; }
+.room-row { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.room-code { font-weight: bold; min-width: 80px; font-family: monospace; font-size: 15px; }
+.room-seats { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
+.room-seats .seat { border-color: #4caf7a; color: #8fe0b0; }
+.room-seats .seat.taken { border-color: var(--border); color: var(--text); opacity: 1; cursor: default; background: #0f1a22; }
+/* 観戦中は操作のボタンを隠す */
+body.spectating #btnUndo, body.spectating #btnSetup, body.spectating #btnSleeve, body.spectating #btnRps,
+body.spectating #btnInvite, body.spectating #btnWatchLink, body.spectating #btnPointAll,
+body.spectating #handHead .btns, body.spectating #handActions, body.spectating #selBar, body.spectating #pointBar { display: none !important; }
