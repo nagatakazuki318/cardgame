@@ -218,3 +218,17 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 .lib-item .lib-meta { color: var(--muted); font-size: 12px; }
 .lib-item .btns { flex: 0 0 auto; }
 @media (max-width: 600px) { .lib-save { grid-template-columns: 1fr 1fr; } .lib-search { flex-wrap: wrap; } }
+/* D2フィールド：デッキ設定で「D2」に印を付けたカード。画像は縦長のまま入っている */
+.main-table th:nth-child(4), .main-table td:nth-child(4) { width: 40px; text-align: center; }
+.main-table th:nth-child(5), .main-table td:nth-child(5) { width: 36px; }
+.main-table .d-d2 { width: auto; }
+/* バトルゾーンでは横向きの枠に置き、画像を右へ90°回す。「発動」（タップ）で180°回す */
+.card.d2.bz { width: var(--ch); height: var(--cw); container-type: size; }
+.card.d2.bz img { position: absolute; left: 50%; top: 50%; width: 100cqh; height: 100cqw; max-width: none;
+  transform: translate(-50%, -50%) rotate(90deg); }
+.half .card.d2.bz.tapped { transform: translate(-50%, -50%) rotate(180deg); }
+.half .card.d2.bz.opp-card.tapped { transform: translate(-50%, -50%) rotate(0deg); }
+/* 拡大表示はどこにあっても横向き */
+#preview.d2 { width: min(500px, 55vw); aspect-ratio: 1.4; container-type: size; }
+#preview.d2 img { position: absolute; left: 50%; top: 50%; width: 100cqh; height: 100cqw; max-width: none; object-fit: cover;
+  transform: translate(-50%, -50%) rotate(90deg); }
