@@ -221,6 +221,7 @@ async function flushPublish() {
     while (dirty) {
       dirty = false;
       const { error } = await sb.from(CFG.table).upsert({ room: session.room, seat: session.seat, board: publicBoard(), updated_at: new Date().toISOString() });
+      if (watchers) sendHand();
       if (error) { console.error(error); toast("同期に失敗しました"); }
     }
   } finally { publishing = false; }
@@ -238,13 +239,24 @@ function connect() {
     })
     .on("presence", { event: "sync" }, () => {
       const ps = channel.presenceState();
+      const was = watchers;
       oppOnline = !!ps[String(other)]; watchers = Object.keys(ps).filter(k => k.startsWith("w")).length; renderStatus();
+      if (watchers > was) sendHand();   // 観戦の人が来たら手札を送る
     })
     .on("presence", { event: "join" }, ({ key }) => { if (key === String(other)) { schedulePublish(); fetchOpp(); } })
     .subscribe(status => {
       if (status === "SUBSCRIBED") { channel.track({ name: session.name }); schedulePublish(); fetchOpp(); }
       else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") toast("リアルタイム接続に失敗しました");
     });
+  // 手札の中身は観戦の人だけが入る別のチャンネルで送る（DBにも相手の画面にも送らない）
+  handCh = sb.channel(`cardgame:${session.room}:hands`)
+    .on("broadcast", { event: "need" }, () => sendHand())
+    .subscribe();
+}
+let handCh = null;
+function sendHand() {
+  if (!handCh || session.spectator || !session.seat) return;
+  handCh.send({ type: "broadcast", event: "hand", payload: { seat: session.seat, cards: state.hand.map(id => state.cards[id]) } });
 }
 function renderStatus() {
   if (session.spectator) {
@@ -1574,7 +1586,7 @@ $("#btnLeave").onclick = () => { location.href = location.pathname; };
 
 // ---------- 観戦 ----------
 // 観戦する人は、両方のプレイヤーが送っている盤面（裏向きのカードと手札の中身は入っていない）を見るだけ
-let boards = { 1: null, 2: null }, online = { 1: false, 2: false }, watchers = 0;
+let boards = { 1: null, 2: null }, online = { 1: false, 2: false }, watchers = 0, hands = { 1: null, 2: null };
 const clientId = Math.random().toString(36).slice(2, 10);
 function spectate() {
   const c = db();
@@ -1592,21 +1604,39 @@ function spectate() {
       online = { 1: !!ps["1"], 2: !!ps["2"] }; watchers = Object.keys(ps).filter(k => k.startsWith("w")).length; renderStatus();
     })
     .subscribe(status => {
-      if (status === "SUBSCRIBED") { channel.track({ name: session.name, watch: true }); fetchBoards(); }
+      if (status === "SUBSCRIBED") { if (!document.hidden) channel.track({ name: session.name, watch: true }); fetchBoards(); }
       else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") toast("リアルタイム接続に失敗しました");
     });
+  handCh = c.channel(`cardgame:${session.room}:hands`)
+    .on("broadcast", { event: "hand" }, ({ payload }) => {
+      if (!payload || (payload.seat !== 1 && payload.seat !== 2) || !Array.isArray(payload.cards)) return;
+      hands[payload.seat] = payload.cards.slice(0, 120).filter(x => x && typeof x === "object"); render();
+    })
+    .subscribe(status => { if (status === "SUBSCRIBED") handCh.send({ type: "broadcast", event: "need", payload: {} }); });
 }
+// 観戦のページが見えなくなったら（スマホでアプリを切り替えた・タブを裏にした）観戦の数から外し、戻ったら入れ直す
+document.addEventListener("visibilitychange", () => {
+  if (!session.spectator || !channel) return;
+  if (document.hidden) { channel.untrack(); lobbyCh?.untrack(); }
+  else { channel.track({ name: session.name, watch: true }); if (lobbyMe) lobbyCh?.track(lobbyMe); handCh?.send({ type: "broadcast", event: "need", payload: {} }); }
+});
+// ページを閉じる・移るときはすぐに接続を切って、相手や一覧から早く消えるようにする
+addEventListener("pagehide", () => { try { if (dbClient) dbClient.removeAllChannels(); } catch (e) {} });
+addEventListener("pageshow", e => { if (e.persisted) location.reload(); });   // 戻るボタンで戻ってきたときは接続し直す
 // 下にプレイヤー1、上にプレイヤー2（向かい側から見た向き）を出す。手札は枚数だけ
 function renderSpectator() {
   const b1 = boards[1], b2 = boards[2];
   setBack($("#myHalf"), b1?.back); setBack($("#handTray"), b1?.back);
   const me = $("#myHalf"); me.innerHTML = ""; drawBoardHalf(me, b1, false, false);
   const oh = $("#oppHalf"); oh.innerHTML = ""; drawBoardHalf(oh, b2, true, false);
-  const handOf = (box, b, upside) => {
+  // 手札は、プレイヤーから中身が届いていれば表向きで、まだなら裏向きで枚数だけ出す
+  const handOf = (box, b, seat) => {
     box.innerHTML = "";
-    for (let i = 0; i < (b?.hand || 0); i++) { const c = cardEl({}, false); if (upside) c.classList.add("upside-down"); box.appendChild(c); }
+    const cards = b && hands[seat];
+    if (cards) { for (const c of cards) box.appendChild(cardEl(c, true)); return; }
+    for (let i = 0; i < (b?.hand || 0); i++) box.appendChild(cardEl({}, false));
   };
-  handOf($("#oppHand"), b2, true); handOf($("#hand"), b1, false);
+  handOf($("#oppHand"), b2, 2); handOf($("#hand"), b1, 1);
   $("#oppLabel").textContent = b2 ? `${b2.name || "プレイヤー2"}の手札（${b2.hand}枚）` : "プレイヤー2はまだ入室していません";
   $("#handLabel").textContent = b1 ? `${b1.name || "プレイヤー1"}の手札（${b1.hand}枚）` : "プレイヤー1はまだ入室していません";
   for (const [b, box, text] of [[b2, "#oppPeek", "#oppPeekText"]]) {
