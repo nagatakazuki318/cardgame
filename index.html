@@ -127,7 +127,10 @@
     <h3 id="graveTitle"></h3>
     <div class="btns" style="align-items:center; justify-content:space-between">
       <div class="hint" id="graveHint"></div>
-      <button id="btnPickAll">すべて選ぶ</button>
+      <span class="btns">
+        <button id="btnPickAll">すべて選ぶ</button>
+        <button id="btnGraveShuffleAll">全部シャッフルして山札の下へ</button>
+      </span>
     </div>
     <div class="tray-cards" id="graveList"></div>
     <div class="btns hidden" id="graveActions" style="margin-top:10px; align-items:center">
@@ -161,6 +164,7 @@
   <button data-deck="peekBottom">下から何枚か見る…</button>
   <button data-deck="peekAll">山札を全部見る</button>
   <button data-deck="topUp">山札の上を表向きでバトルゾーンに出す</button>
+  <button data-deck="topTemp">山札の上を表向きで一時置き場に出す</button>
   <button data-deck="shuffle">シャッフル</button>
 </div>
 

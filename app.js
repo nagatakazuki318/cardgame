@@ -868,6 +868,8 @@ function renderGrave() {
   document.querySelectorAll("#graveActions [data-to]").forEach(b => b.classList.toggle("hidden", b.dataset.to === graveZone));
   $("#graveHint").textContent = list.length ? (mine ? "左が一番上です。押すと選択（何枚でも）、ドラッグで盤面・手札・山札へ動かせます。" : "左が一番上です。") : `${PILE_NAME[graveZone]}にカードはありません。`;
   $("#btnPickAll").classList.toggle("hidden", !mine || !list.length);
+  $("#btnGraveShuffleAll").classList.toggle("hidden", !mine || !list.length);
+  $("#btnGraveShuffleAll").textContent = `全部（${list.length}枚）シャッフルして山札の下へ`;
   $("#btnPickAll").textContent = list.length && gravePicks.size === list.length ? "選択を外す" : "すべて選ぶ";
   const box = $("#graveList"); box.innerHTML = "";
   for (const c of list) {
@@ -908,6 +910,14 @@ $("#btnPickAll").onclick = () => {
   if (gravePicks.size === list.length) gravePicks.clear(); else list.forEach(c => gravePicks.add(c.id));
   renderGrave();
 };
+// 墓地（超次元）にあるカードを全部混ぜて山札の下へ
+$("#btnGraveShuffleAll").onclick = () => {
+  const ids = graveList().map(c => c.id); if (!ids.length) return;
+  const name = PILE_NAME[graveZone];
+  closeGrave();   // 空になるので一覧は閉じる
+  update(() => { shuffle(ids); ids.forEach(toDeckBottom); });
+  toast(`${name}の${ids.length}枚をシャッフルして山札の下に置きました`);
+};
 $("#btnCloseGrave").onclick = closeGrave;
 $("#graveModal").addEventListener("click", e => { if (e.target.id === "graveModal") closeGrave(); });
 addEventListener("keydown", e => { if (e.key === "Escape" && graveView) closeGrave(); });
@@ -932,6 +942,8 @@ const DECK_ACTIONS = {
   // 山札のいちばん上を表向きにする／裏向きに戻す（相手にも見える）。そのカードが上からいなくなったら次のカードは裏向き
   // 山札のいちばん上を表向きにしてバトルゾーンに出す
   topUp: () => update(() => { const id = state.deck[0]; toTable(id, 0.5 + (Math.random() - 0.5) * 0.5, 0.17); state.table[id].faceUp = true; }),
+  // 山札のいちばん上を表向きにして一時置き場に出す
+  topTemp: () => update(() => { const id = state.deck[0]; toTemp(id); state.table[id].faceUp = true; }),
 };
 deckMenu.querySelectorAll("[data-deck]").forEach(b => b.onclick = () => {
   hideDeckMenu();
