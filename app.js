@@ -1624,7 +1624,8 @@ function joinLobby() {
   if (lobbyCh) return;
   lobbyCh = db().channel("cardgame:lobby", { config: { presence: { key: clientId } } })
     .on("presence", { event: "sync" }, renderRoomList)
-    .subscribe(status => { if (status === "SUBSCRIBED" && lobbyMe) lobbyCh.track(lobbyMe); });
+    // 自分も何か track しないと、ほかの人の presence が届かない。ロビーで見ているだけのときは部屋なしで出しておく（一覧には出ない）
+    .subscribe(status => { if (status === "SUBSCRIBED") lobbyCh.track(lobbyMe || { lobby: true }); });
 }
 function announceRoom(info) {
   lobbyMe = info; joinLobby();
