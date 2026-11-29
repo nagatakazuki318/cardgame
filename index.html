@@ -264,6 +264,7 @@
     <div class="btns" style="justify-content:space-between; align-items:center; margin-top:6px">
       <span class="hint" id="deckCount" style="margin:0"></span>
       <span class="btns">
+        <button id="btnLibrary">保存・呼び出し（みんなのデッキ）</button>
         <button id="btnImport">画像から読み込む</button>
         <button id="btnTextMode">テキストで貼り付け</button>
       </span>
@@ -272,6 +273,30 @@
     <div class="btns" style="justify-content:flex-end; margin-top:8px">
       <button id="btnCancelSetup">キャンセル</button>
       <button class="primary" id="btnStart">ゲーム開始</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="libraryModal">
+  <div class="modal" style="width:min(760px,100%)">
+    <h3>デッキの保存・呼び出し</h3>
+    <div class="hint">保存したデッキは誰でも呼び出せます。上書き・削除は保存したブラウザからだけできます。</div>
+    <h4 class="deck-sec">今のデッキを保存</h4>
+    <div class="lib-save">
+      <input type="text" id="libName" maxlength="40" placeholder="デッキ名">
+      <input type="text" id="libAuthor" maxlength="20" placeholder="作った人（なくてもOK）">
+      <button class="primary" id="libSaveNew">新しく保存</button>
+      <button id="libSaveOver" class="hidden">上書き保存</button>
+    </div>
+    <div class="hint" id="libCurrent"></div>
+    <h4 class="deck-sec">保存されたデッキ</h4>
+    <div class="lib-search">
+      <input type="text" id="libQuery" maxlength="40" placeholder="デッキ名・作った人で探す">
+      <label class="lib-mine"><input type="checkbox" id="libMine"> 自分が保存したものだけ</label>
+    </div>
+    <div id="libList"></div>
+    <div class="btns" style="justify-content:flex-end; margin-top:10px">
+      <button id="libClose">閉じる</button>
     </div>
   </div>
 </div>

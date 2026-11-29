@@ -4,6 +4,7 @@
 
 - 場のカードはドラッグで自由に置けます。できる操作は「タップ」と「裏返す」だけで、あとはプレイヤーが自分で動かします
 - デッキ設定の「画像から読み込む」で、カードが格子状に並んだデッキの画像からカード画像を切り出して取り込めます（画像は Supabase Storage の cardgame-images に保存）
+- デッキ設定の「保存・呼び出し（みんなのデッキ）」で、組んだデッキを Supabase に保存できます。保存したデッキは誰でも名前・作った人で探して開けます。「リンク」（`?deck=<id>`）を送れば、開いた人のデッキ設定にそのデッキが入ります。上書き・削除は保存したブラウザからだけできます（鍵はそのブラウザの localStorage に保存）
 - デッキ設定は1行に「枚数 画像のURL」（マウスを乗せると拡大）。以前の「カード名 / コスト / 文明」の書き方も使えます
 - シールドの上にカードを落とすと重ねられます（重ねたシールドは1つと数えます）。バトルゾーンのクリーチャーの上に落とすと真上（少し上）に重なります。重ねたあとも1枚ずつ別々にタップ・移動できます
 - シールド・マナ・墓地の枠に置いたカードは吸いついて自動で並びます（マナは半分重ねて上下逆向き、墓地は1つの山）
@@ -47,6 +48,58 @@ create policy "cardgame read" on public.cardgame_boards for select to anon, auth
 create policy "cardgame insert" on public.cardgame_boards for insert to anon, authenticated with check (pg_column_size(board) < 200000);
 create policy "cardgame update" on public.cardgame_boards for update to anon, authenticated using (true) with check (pg_column_size(board) < 200000);
 alter publication supabase_realtime add table public.cardgame_boards;
+```
+
+### デッキの保存（`cardgame_decks`）
+
+誰でも読めますが、書き込みは関数経由だけです。編集用の鍵のハッシュ（`edit_key_hash`）は anon からは読めません。
+
+```sql
+create table public.cardgame_decks (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(name) between 1 and 40),
+  author text not null default '' check (char_length(author) <= 20),
+  deck text not null check (char_length(deck) between 1 and 100000),
+  edit_key_hash text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index cardgame_decks_updated_idx on public.cardgame_decks (updated_at desc);
+alter table public.cardgame_decks enable row level security;
+revoke all on public.cardgame_decks from anon, authenticated;
+grant select (id, name, author, deck, created_at, updated_at) on public.cardgame_decks to anon, authenticated;
+create policy "cardgame decks read" on public.cardgame_decks for select to anon, authenticated using (true);
+
+-- p_id が null なら新規作成、あれば鍵が合うときだけ上書き
+create or replace function public.cardgame_save_deck(p_id uuid, p_key text, p_name text, p_author text, p_deck text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if p_key is null or char_length(p_key) < 16 then raise exception 'invalid key'; end if;
+  if p_id is null then
+    insert into cardgame_decks (name, author, deck, edit_key_hash)
+    values (p_name, coalesce(p_author, ''), p_deck, encode(sha256(convert_to(p_key, 'UTF8')), 'hex'))
+    returning id into v_id;
+  else
+    update cardgame_decks set name = p_name, author = coalesce(p_author, ''), deck = p_deck, updated_at = now()
+    where id = p_id and edit_key_hash = encode(sha256(convert_to(p_key, 'UTF8')), 'hex')
+    returning id into v_id;
+    if v_id is null then raise exception 'not allowed'; end if;
+  end if;
+  return v_id;
+end $$;
+
+create or replace function public.cardgame_delete_deck(p_id uuid, p_key text)
+returns boolean language plpgsql security definer set search_path = public as $$
+begin
+  delete from cardgame_decks where id = p_id and edit_key_hash = encode(sha256(convert_to(p_key, 'UTF8')), 'hex');
+  return found;
+end $$;
+
+revoke all on function public.cardgame_save_deck(uuid, text, text, text, text) from public;
+revoke all on function public.cardgame_delete_deck(uuid, text) from public;
+grant execute on function public.cardgame_save_deck(uuid, text, text, text, text) to anon, authenticated;
+grant execute on function public.cardgame_delete_deck(uuid, text) to anon, authenticated;
 ```
 
 ## Supabase Storage（画像から読み込む用）

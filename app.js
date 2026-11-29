@@ -1252,6 +1252,102 @@ $("#btnStart").onclick = () => {
   if (!parseDeck(splitSections(text).main).length) { alert("メインデッキが空です"); return; }
   setupModal.classList.remove("open"); startGame(text);
 };
+// ---------- デッキの保存・呼び出し（Supabase の cardgame_decks） ----------
+// 保存したデッキは誰でも読める。上書き・削除には保存したときの鍵が要り、鍵はこのブラウザにだけ残す
+const DECK_TABLE = CFG.deckTable || "cardgame_decks";
+let dbClient = null, libDeck = null, libTimer = null, libSeq = 0;   // libDeck: いま編集中のデッキ（DBから開いたもの） { id, name, author }
+function db() { return dbClient || (dbClient = sb || window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false } })); }
+function deckKeys() { try { return JSON.parse(localStorage.getItem("cardgame:deckKeys") || "{}") || {}; } catch (e) { return {}; } }
+function setDeckKey(id, key) { const k = deckKeys(); if (key) k[id] = key; else delete k[id]; try { localStorage.setItem("cardgame:deckKeys", JSON.stringify(k)); } catch (e) {} }
+function newKey() { const a = new Uint8Array(24); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, "0")).join(""); }
+const deckUrl = id => `${location.origin}${location.pathname}?deck=${id}`;
+function renderLibCurrent() {
+  const own = libDeck && deckKeys()[libDeck.id];
+  $("#libSaveOver").classList.toggle("hidden", !own);
+  $("#libCurrent").textContent = libDeck ? `いま開いているデッキ：「${libDeck.name}」` + (own ? "（自分が保存したもの。上書きできます）" : "") : "";
+}
+function openLibrary() {
+  $("#libName").value = libDeck ? libDeck.name : "";
+  $("#libAuthor").value = libDeck && deckKeys()[libDeck.id] ? libDeck.author : (session.name || "");
+  renderLibCurrent();
+  $("#libraryModal").classList.add("open");
+  loadLibList();
+}
+async function saveDeckToDb(overwrite) {
+  const text = editorText(), name = $("#libName").value.trim(), author = $("#libAuthor").value.trim().slice(0, 20);
+  if (!parseDeck(splitSections(text).main).length) { alert("メインデッキが空です"); return; }
+  if (!name) { alert("デッキ名を入れてください"); $("#libName").focus(); return; }
+  const id = overwrite ? libDeck.id : null, key = overwrite ? deckKeys()[libDeck.id] : newKey();
+  const { data, error } = await db().rpc("cardgame_save_deck", { p_id: id, p_key: key, p_name: name, p_author: author, p_deck: text });
+  if (error) { console.error(error); toast("保存できませんでした"); return; }
+  setDeckKey(data, key);
+  libDeck = { id: data, name, author };
+  renderLibCurrent(); loadLibList();
+  try { await navigator.clipboard.writeText(deckUrl(data)); toast("保存しました（呼び出し用のリンクをコピーしました）"); } catch (e) { toast("保存しました"); }
+}
+async function loadLibList() {
+  const seq = ++libSeq, box = $("#libList"), q = $("#libQuery").value.trim(), mine = $("#libMine").checked;
+  box.innerHTML = '<div class="hint">読み込み中…</div>';
+  let req = db().from(DECK_TABLE).select("id, name, author, deck, updated_at").order("updated_at", { ascending: false }).limit(50);
+  if (q) { const like = `%${q.replace(/[\\%_,()*]/g, "")}%`; req = req.or(`name.ilike.${like},author.ilike.${like}`); }
+  if (mine) { const ids = Object.keys(deckKeys()); if (!ids.length) { box.innerHTML = '<div class="hint">このブラウザで保存したデッキはまだありません</div>'; return; } req = req.in("id", ids); }
+  const { data, error } = await req;
+  if (seq !== libSeq) return;   // 新しい検索が始まっていたら捨てる
+  if (error) { console.error(error); box.innerHTML = '<div class="hint">読み込めませんでした</div>'; return; }
+  box.innerHTML = "";
+  if (!data.length) { box.innerHTML = '<div class="hint">見つかりませんでした</div>'; return; }
+  const keys = deckKeys();
+  for (const d of data) {
+    const sec = splitSections(d.deck), main = parseDeck(sec.main), h = parseDeck(sec.hyper).length, g = parseDeck(sec.gr).length;
+    const item = document.createElement("div"); item.className = "lib-item";
+    const img = document.createElement("img"); img.alt = ""; img.referrerPolicy = "no-referrer";
+    const first = main.find(c => validImg(c.img)); if (first) img.src = first.img; img.onerror = () => img.removeAttribute("src");
+    const info = document.createElement("div"); info.className = "lib-info";
+    const title = document.createElement("div"); title.className = "lib-title"; title.textContent = d.name;
+    const meta = document.createElement("div"); meta.className = "lib-meta";
+    meta.textContent = `${d.author || "名無し"} ・ メイン${main.length}枚` + (h ? ` ・ 超次元${h}枚` : "") + (g ? ` ・ GR${g}枚` : "") + ` ・ ${new Date(d.updated_at).toLocaleDateString()}` + (keys[d.id] ? " ・ 自分のデッキ" : "");
+    info.append(title, meta);
+    const btns = document.createElement("div"); btns.className = "btns";
+    const bOpen = document.createElement("button"); bOpen.className = "primary"; bOpen.textContent = "開く";
+    bOpen.onclick = () => { putDeckInEditor(d); $("#libraryModal").classList.remove("open"); toast(`「${d.name}」を開きました`); };
+    const bLink = document.createElement("button"); bLink.textContent = "リンク";
+    bLink.onclick = async () => { try { await navigator.clipboard.writeText(deckUrl(d.id)); toast("リンクをコピーしました"); } catch (e) { prompt("このリンクでデッキを呼び出せます", deckUrl(d.id)); } };
+    btns.append(bOpen, bLink);
+    if (keys[d.id]) {
+      const bDel = document.createElement("button"); bDel.textContent = "削除";
+      bDel.onclick = async () => {
+        if (!confirm(`「${d.name}」を削除しますか？（元に戻せません）`)) return;
+        const { data: ok, error } = await db().rpc("cardgame_delete_deck", { p_id: d.id, p_key: keys[d.id] });
+        if (error || !ok) { console.error(error); toast("削除できませんでした"); return; }
+        setDeckKey(d.id, null); if (libDeck && libDeck.id === d.id) libDeck = null;
+        renderLibCurrent(); loadLibList();
+      };
+      btns.append(bDel);
+    }
+    item.append(img, info, btns); box.appendChild(item);
+  }
+}
+// DBのデッキをデッキ設定の表に入れる（ゲームはまだ始めない）
+function putDeckInEditor(d) {
+  if (textMode) setTextMode(false);
+  loadEditor(d.deck); renderDeckRows();
+  libDeck = { id: d.id, name: d.name, author: d.author };
+}
+// ?deck=<id> のリンクで来たら、そのデッキをデッキ設定に開く
+async function openSharedDeck(id) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+  const { data, error } = await db().from(DECK_TABLE).select("id, name, author, deck").eq("id", id).maybeSingle();
+  if (error || !data) { toast("デッキが見つかりませんでした"); return; }
+  $("#btnSetup").onclick(); putDeckInEditor(data);
+  toast(`「${data.name}」を開きました。「ゲーム開始」で使えます`);
+}
+$("#btnLibrary").onclick = openLibrary;
+$("#libClose").onclick = () => $("#libraryModal").classList.remove("open");
+$("#libSaveNew").onclick = () => saveDeckToDb(false);
+$("#libSaveOver").onclick = () => saveDeckToDb(true);
+$("#libQuery").oninput = () => { clearTimeout(libTimer); libTimer = setTimeout(loadLibList, 300); };
+$("#libMine").onchange = loadLibList;
+
 // ---------- 画像からデッキを読み込む ----------
 // デッキの画像（カードが格子状に並んだもの）から、カードを1枚ずつ切り出す。
 // カードのあいだは白い（明るい）すき間なので、「ほぼ全部が明るい行・列」で区切る
@@ -1452,7 +1548,9 @@ function enter(room, seat, name) {
     connect();
   }
   if (!loadLocal()) startGame(savedDeck() || SAMPLE_DECK); else { render(); schedulePublish(); }
+  if (sharedDeckId) { openSharedDeck(sharedDeckId); sharedDeckId = null; }
 }
+let sharedDeckId = new URLSearchParams(location.search).get("deck");
 const validRoom = r => /^[A-Za-z0-9_-]{1,40}$/.test(r);
 
 (function init() {
