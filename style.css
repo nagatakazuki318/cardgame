@@ -205,3 +205,16 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 .card.dragging[data-count]::after { content: attr(data-count); position: absolute; top: -10px; right: -10px; background: #7ee07e; color: #12301a; font-weight: bold; font-size: 12px;
   border-radius: 999px; padding: 2px 7px; z-index: 5; }
 .card.dragging { overflow: visible; }
+/* デッキの保存・呼び出し */
+.lib-save { display: grid; grid-template-columns: 2fr 1fr auto auto; gap: 6px; align-items: center; }
+.lib-search { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.lib-search input[type=text] { flex: 1; }
+.lib-mine { display: flex; gap: 4px; align-items: center; margin: 0; white-space: nowrap; }
+#libList { max-height: 45vh; overflow-y: auto; }
+.lib-item { display: flex; gap: 8px; align-items: center; padding: 6px; border-bottom: 1px solid var(--border); }
+.lib-item img { width: 32px; height: 45px; object-fit: cover; border-radius: 3px; flex: 0 0 auto; background: #0f1a22; }
+.lib-item .lib-info { flex: 1; min-width: 0; }
+.lib-item .lib-title { font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-item .lib-meta { color: var(--muted); font-size: 12px; }
+.lib-item .btns { flex: 0 0 auto; }
+@media (max-width: 600px) { .lib-save { grid-template-columns: 1fr 1fr; } .lib-search { flex-wrap: wrap; } }
