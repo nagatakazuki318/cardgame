@@ -18,6 +18,7 @@
     <span id="roomLabel"></span>
     <span class="dot" id="oppDot"></span><span id="oppStatus"></span>
     <button id="btnInvite">招待リンクをコピー</button>
+    <button id="btnWatchLink">観戦リンクをコピー</button>
     <button id="btnLeave">退室</button>
   </div>
 </header>
@@ -101,16 +102,20 @@
 <div id="preview"></div>
 
 <div class="modal-bg" id="lobbyModal">
-  <div class="modal" style="width:min(460px,100%)">
+  <div class="modal" style="width:min(560px,100%)">
     <h3>対戦ルームに入る</h3>
     <label for="inName">あなたの名前</label>
     <input type="text" id="inName" maxlength="20" placeholder="プレイヤー">
+    <h4 class="deck-sec">いま立っている部屋</h4>
+    <div id="roomList"><div class="hint">読み込み中…</div></div>
+    <h4 class="deck-sec">部屋を作る・コードで入る</h4>
     <label for="inRoom">ルームコード（相手と同じコードを入れます）</label>
     <input type="text" id="inRoom" maxlength="40">
     <div class="hint">入室したら「招待リンクをコピー」で相手に送ってください。</div>
     <div class="btns" style="margin-top:10px">
       <button class="primary" data-seat="1">プレイヤー1で入室</button>
       <button class="primary" data-seat="2">プレイヤー2で入室</button>
+      <button data-seat="watch">観戦する</button>
       <button id="btnSolo">ひとりで練習</button>
     </div>
     <div class="hint" id="lobbyError" style="color:var(--danger)"></div>

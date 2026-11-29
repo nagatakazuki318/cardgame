@@ -55,7 +55,7 @@ function emptyState() { return { cards: {}, deck: [], gr: [], hand: [], table: {
 let state = emptyState();
 
 const saveKey = () => `cardgame2:${session.room || "solo"}:${session.seat}`;
-function save() { try { localStorage.setItem(saveKey(), JSON.stringify(state)); } catch (e) {} schedulePublish(); }
+function save() { if (session.spectator) return; try { localStorage.setItem(saveKey(), JSON.stringify(state)); } catch (e) {} schedulePublish(); }
 function loadLocal() {
   try { const d = JSON.parse(localStorage.getItem(saveKey())); if (d && d.table) { state = { ...emptyState(), ...d }; return true; } } catch (e) {}
   return false;
@@ -67,6 +67,7 @@ function update(fn) {
   fn(); save(); render();
 }
 function undo() {
+  if (session.spectator) return;
   if (!undoStack.length) { toast("これ以上戻せません"); return; }
   state = JSON.parse(undoStack.pop());
   selected = null; tableSel.clear(); handPicks.clear();
@@ -208,7 +209,7 @@ function publicBoard() {
 // 送信は1件ずつ順番に行う。同時に送ると古い盤面が後から届いて上書きされることがあるため
 let publishing = false, dirty = false;
 function schedulePublish() {
-  if (!sb) return;
+  if (!sb || session.spectator) return;
   dirty = true;
   clearTimeout(publishTimer);
   publishTimer = setTimeout(flushPublish, 120);
@@ -225,7 +226,7 @@ async function flushPublish() {
   } finally { publishing = false; }
 }
 function connect() {
-  sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false } });
+  sb = db();
   const other = 3 - session.seat;
   const fetchOpp = async () => {
     const { data } = await sb.from(CFG.table).select("board").eq("room", session.room).eq("seat", other).maybeSingle();
@@ -235,7 +236,10 @@ function connect() {
     .on("postgres_changes", { event: "*", schema: "public", table: CFG.table, filter: `room=eq.${session.room}` }, p => {
       if (p.new && p.new.seat === other && p.new.board.table) { opp = p.new.board; prunePoints(); render(); }
     })
-    .on("presence", { event: "sync" }, () => { oppOnline = !!channel.presenceState()[String(other)]; renderStatus(); })
+    .on("presence", { event: "sync" }, () => {
+      const ps = channel.presenceState();
+      oppOnline = !!ps[String(other)]; watchers = Object.keys(ps).filter(k => k.startsWith("w")).length; renderStatus();
+    })
     .on("presence", { event: "join" }, ({ key }) => { if (key === String(other)) { schedulePublish(); fetchOpp(); } })
     .subscribe(status => {
       if (status === "SUBSCRIBED") { channel.track({ name: session.name }); schedulePublish(); fetchOpp(); }
@@ -243,8 +247,14 @@ function connect() {
     });
 }
 function renderStatus() {
+  if (session.spectator) {
+    const n = s => boards[s] ? `${boards[s].name || "プレイヤー" + s}${online[s] ? "" : "（離席中）"}` : "まだいません";
+    $("#oppDot").classList.toggle("on", online[1] && online[2]);
+    $("#oppStatus").textContent = `P1: ${n(1)} ／ P2: ${n(2)}` + (watchers > 1 ? ` ／ 観戦 ${watchers}人` : "");
+    return;
+  }
   $("#oppDot").classList.toggle("on", oppOnline);
-  $("#oppStatus").textContent = oppOnline ? `${opp?.name || "相手"} 接続中` : "相手を待っています";
+  $("#oppStatus").textContent = (oppOnline ? `${opp?.name || "相手"} 接続中` : "相手を待っています") + (watchers ? ` ／ 観戦 ${watchers}人` : "");
 }
 
 // ---------- 描画 ----------
@@ -349,6 +359,35 @@ function pileEl(count, label, gr = false, faceCard = null) {
   const l = document.createElement("div"); l.className = "pile-label"; l.textContent = label; p.appendChild(l);
   return p;
 }
+// 送られてきた盤面（相手・観戦）を片側に描く。mirror: 向かい側から見る（上下左右を反転）。interactive: 相手のカードを選べる
+function drawBoardHalf(half, b, mirror, interactive) {
+  guides(half, mirror, b?.table || [], !!b?.grOn);
+  if (!b) return;
+  const at = (x, y) => mirror ? [1 - x, 1 - y] : [x, y], who = interactive ? "相手の" : "";
+  const od = pileEl(b.deck, who + "山札"); if (mirror) od.classList.add("opp-pile"); place(od, ...at(DECK_POS.x, DECK_POS.y), half); half.appendChild(od);
+  if (b.grOn) { const og = pileEl(b.gr, who + "GR", true); if (mirror) og.classList.add("opp-pile"); place(og, ...at(GR_POS.x, GR_POS.y), half); half.appendChild(og); }
+  const pos = layout(b.table, half);
+  for (const t of b.table) {
+    const el = cardEl(t, t.faceUp); if (t.tapped) el.classList.add("tapped");
+    // 向かい側のカードは上下逆にする。ただしマナは持ち主が逆さに置いているので、こちらからは正しい向きに見える
+    // 一時置き場のカードは読めるよう、大きく正しい向きで出す
+    if (t.zone === "temp") el.classList.add("big");
+    else if (mirror) el.classList.add(t.zone === "mana" ? "opp-mana" : "opp-card");
+    else if (t.zone === "mana") el.classList.add("mana");
+    if (t.faceUp && !t.zone) el.classList.add("bz");
+    const p = pos[t.id];
+    el.style.zIndex = p.zi; place(el, ...at(p.x, p.y), half); half.appendChild(el);
+    if (!interactive) continue;
+    if (!PILES.includes(t.zone)) el.dataset.oid = t.id;
+    if (PILES.includes(t.zone)) { el.style.cursor = "pointer"; el.addEventListener("click", () => openGrave("opp", t.zone)); }
+    else {
+      // 相手のカードは押すと選択／解除（相手の画面でも分かるように送る）
+      if (points.has(t.id)) el.classList.add("pointed-by-me");
+      el.style.cursor = "pointer";
+      el.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.stopPropagation(); togglePoint(t.id); });
+    }
+  }
+}
 function render() {
   hidePreview();   // 描き直すとカードが入れ替わるので拡大表示は一度消す
   const table = $("#table");
@@ -361,6 +400,7 @@ function render() {
   // スリーブ（裏面）画像：自分のカードは自分の画像、相手のカードは相手の画像
   setBack(document.body, mySleeve());
   setBack($("#oppHalf"), opp?.back); setBack($("#oppTray"), opp?.back);
+  if (session.spectator) { renderSpectator(); return; }
 
   // 自分の場
   const me = $("#myHalf"); me.innerHTML = "";
@@ -403,29 +443,10 @@ function render() {
   if (typeof fitHand === "function") fitHand();   // 手札の枚数が変わったらカードの大きさを合わせ直す
 
   // 相手の場（上下左右を反転して表示）
-  const oh = $("#oppHalf"); oh.innerHTML = ""; guides(oh, true, opp?.table || [], !!opp?.grOn);
+  const oh = $("#oppHalf"); oh.innerHTML = "";
+  drawBoardHalf(oh, opp, true, true);
   const ohand = $("#oppHand"); ohand.innerHTML = "";
   if (opp) {
-    const od = pileEl(opp.deck, "相手の山札"); od.classList.add("opp-pile"); place(od, 1 - DECK_POS.x, 1 - DECK_POS.y, oh); oh.appendChild(od);
-    if (opp.grOn) { const og = pileEl(opp.gr, "相手のGR", true); og.classList.add("opp-pile"); place(og, 1 - GR_POS.x, 1 - GR_POS.y, oh); oh.appendChild(og); }
-    const oppPos = layout(opp.table, oh);
-    for (const t of opp.table) {
-      const el = cardEl(t, t.faceUp); if (t.tapped) el.classList.add("tapped");
-      // 相手のカードは向かい側から見た向き（上下逆）にする。
-      // ただしマナは持ち主が逆さに置いているので、こちらからは正しい向きに見える
-      // 一時置き場のカードは相手にも読めるよう、大きく正しい向きで出す
-      if (t.zone === "temp") el.classList.add("big"); else el.classList.add(t.zone === "mana" ? "opp-mana" : "opp-card");
-      if (t.faceUp && !t.zone) el.classList.add("bz");
-      const p = oppPos[t.id];
-      el.style.zIndex = p.zi; if (!PILES.includes(t.zone)) el.dataset.oid = t.id; place(el, 1 - p.x, 1 - p.y, oh); oh.appendChild(el);
-      if (PILES.includes(t.zone)) { el.style.cursor = "pointer"; el.addEventListener("click", () => openGrave("opp", t.zone)); }
-      else {
-        // 相手のカードは押すと選択／解除（相手の画面でも分かるように送る）
-        if (points.has(t.id)) el.classList.add("pointed-by-me");
-        el.style.cursor = "pointer";
-        el.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.stopPropagation(); togglePoint(t.id); });
-      }
-    }
     for (let i = 0; i < opp.hand; i++) {
       const c = cardEl({}, false); c.classList.add("upside-down");
       const hid = opp.handIds?.[i];
@@ -1545,17 +1566,130 @@ $("#btnInvite").onclick = async () => {
   const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(session.room)}&seat=${3 - session.seat}`;
   try { await navigator.clipboard.writeText(url); toast("招待リンクをコピーしました"); } catch (e) { prompt("このリンクを相手に送ってください", url); }
 };
+$("#btnWatchLink").onclick = async () => {
+  const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(session.room)}&watch=1`;
+  try { await navigator.clipboard.writeText(url); toast("観戦リンクをコピーしました"); } catch (e) { prompt("このリンクで観戦できます", url); }
+};
 $("#btnLeave").onclick = () => { location.href = location.pathname; };
 
+// ---------- 観戦 ----------
+// 観戦する人は、両方のプレイヤーが送っている盤面（裏向きのカードと手札の中身は入っていない）を見るだけ
+let boards = { 1: null, 2: null }, online = { 1: false, 2: false }, watchers = 0;
+const clientId = Math.random().toString(36).slice(2, 10);
+function spectate() {
+  const c = db();
+  const fetchBoards = async () => {
+    const { data } = await c.from(CFG.table).select("seat, board").eq("room", session.room);
+    for (const r of data || []) if (r.board?.table) boards[r.seat] = r.board;
+    render();
+  };
+  channel = c.channel("cardgame:" + session.room, { config: { presence: { key: "w" + clientId } } })
+    .on("postgres_changes", { event: "*", schema: "public", table: CFG.table, filter: `room=eq.${session.room}` }, p => {
+      if (p.new && (p.new.seat === 1 || p.new.seat === 2) && p.new.board?.table) { boards[p.new.seat] = p.new.board; render(); }
+    })
+    .on("presence", { event: "sync" }, () => {
+      const ps = channel.presenceState();
+      online = { 1: !!ps["1"], 2: !!ps["2"] }; watchers = Object.keys(ps).filter(k => k.startsWith("w")).length; renderStatus();
+    })
+    .subscribe(status => {
+      if (status === "SUBSCRIBED") { channel.track({ name: session.name, watch: true }); fetchBoards(); }
+      else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") toast("リアルタイム接続に失敗しました");
+    });
+}
+// 下にプレイヤー1、上にプレイヤー2（向かい側から見た向き）を出す。手札は枚数だけ
+function renderSpectator() {
+  const b1 = boards[1], b2 = boards[2];
+  setBack($("#myHalf"), b1?.back); setBack($("#handTray"), b1?.back);
+  const me = $("#myHalf"); me.innerHTML = ""; drawBoardHalf(me, b1, false, false);
+  const oh = $("#oppHalf"); oh.innerHTML = ""; drawBoardHalf(oh, b2, true, false);
+  const handOf = (box, b, upside) => {
+    box.innerHTML = "";
+    for (let i = 0; i < (b?.hand || 0); i++) { const c = cardEl({}, false); if (upside) c.classList.add("upside-down"); box.appendChild(c); }
+  };
+  handOf($("#oppHand"), b2, true); handOf($("#hand"), b1, false);
+  $("#oppLabel").textContent = b2 ? `${b2.name || "プレイヤー2"}の手札（${b2.hand}枚）` : "プレイヤー2はまだ入室していません";
+  $("#handLabel").textContent = b1 ? `${b1.name || "プレイヤー1"}の手札（${b1.hand}枚）` : "プレイヤー1はまだ入室していません";
+  for (const [b, box, text] of [[b2, "#oppPeek", "#oppPeekText"]]) {
+    const pk = b?.peek; $(box).classList.toggle("hidden", !pk);
+    if (pk) $(text).textContent = `${b.name || "プレイヤー2"}さんが山札を見ています（${pk.n}枚）`;
+  }
+  $("#oppPeekCards").innerHTML = "";
+  renderStatus();
+}
+
+// ---------- 部屋の一覧（ロビー） ----------
+// 部屋にいる人は全員、共通のチャンネル「cardgame:lobby」に { room, seat, name } を出しておく。ロビーではそれを見て一覧にする
+let lobbyCh = null, lobbyMe = null;
+function joinLobby() {
+  if (lobbyCh) return;
+  lobbyCh = db().channel("cardgame:lobby", { config: { presence: { key: clientId } } })
+    .on("presence", { event: "sync" }, renderRoomList)
+    .subscribe(status => { if (status === "SUBSCRIBED" && lobbyMe) lobbyCh.track(lobbyMe); });
+}
+function announceRoom(info) {
+  lobbyMe = info; joinLobby();
+  lobbyCh.track(info).catch(() => {});   // まだつながっていなければ、つながったときに出す
+}
+function roomsNow() {
+  const rooms = {};
+  for (const metas of Object.values(lobbyCh?.presenceState() || {})) for (const m of metas) {
+    if (!m.room || !validRoom(m.room)) continue;
+    const r = rooms[m.room] || (rooms[m.room] = { 1: null, 2: null, watch: 0 });
+    if (m.seat === 1 || m.seat === 2) r[m.seat] = String(m.name || `プレイヤー${m.seat}`).slice(0, 20); else r.watch++;
+  }
+  return rooms;
+}
+function renderRoomList() {
+  const box = $("#roomList"); if (!box) return;
+  const rooms = roomsNow(), keys = Object.keys(rooms).sort((a, b) => (!!rooms[a][1] && !!rooms[a][2]) - (!!rooms[b][1] && !!rooms[b][2]) || a.localeCompare(b));
+  box.innerHTML = "";
+  if (!keys.length) { box.innerHTML = '<div class="hint">いま立っている部屋はありません。下で部屋を作ってください。</div>'; return; }
+  for (const k of keys) {
+    const r = rooms[k], row = document.createElement("div"); row.className = "room-row";
+    const code = document.createElement("div"); code.className = "room-code"; code.textContent = k;
+    const seats = document.createElement("div"); seats.className = "room-seats";
+    for (const s of [1, 2]) {
+      const b = document.createElement("button");
+      b.className = "seat" + (r[s] ? " taken" : "");
+      b.textContent = r[s] ? `P${s}: ${r[s]}` : `P${s}: 空き（入る）`;
+      b.disabled = !!r[s];
+      b.title = r[s] ? "この席には人がいます" : `プレイヤー${s}で入る`;
+      b.onclick = () => enter(k, s, $("#inName").value.trim());
+      seats.appendChild(b);
+    }
+    const w = document.createElement("button"); w.textContent = "観戦" + (r.watch ? `（${r.watch}人）` : "");
+    w.onclick = () => enter(k, "watch", $("#inName").value.trim());
+    seats.appendChild(w);
+    row.append(code, seats); box.appendChild(row);
+  }
+}
+
 function enter(room, seat, name) {
-  session = { room, seat, name: name || (seat ? `プレイヤー${seat}` : "プレイヤー") };
-  try { localStorage.setItem("cardgame:name", session.name); } catch (e) {}
+  if (room && (seat === 1 || seat === 2)) {
+    const who = roomsNow()[room]?.[seat];   // 同じ席にもう人がいたら確かめる
+    if (who && !confirm(`この部屋のプレイヤー${seat}には ${who} さんがいます。それでも入りますか？`)) return;
+  }
+  const watch = seat === "watch";
+  if (watch) seat = 0;
+  session = { room, seat, name: name || (watch ? "観戦者" : seat ? `プレイヤー${seat}` : "プレイヤー"), spectator: watch };
+  if (name) try { localStorage.setItem("cardgame:name", session.name); } catch (e) {}
   $("#lobbyModal").classList.remove("open");
+  document.body.classList.toggle("spectating", watch);
+  if (watch) {
+    for (const s of ["#roomInfo", "#oppTray", "#oppHalf"]) $(s).classList.remove("hidden");
+    $("#btnRps").classList.add("hidden");
+    $("#roomLabel").textContent = `ルーム: ${room} / 観戦中`;
+    history.replaceState(null, "", `?room=${encodeURIComponent(room)}&watch=1`);
+    announceRoom({ room, seat: 0, name: session.name });
+    spectate(); render();
+    return;
+  }
   for (const s of ["#roomInfo", "#oppTray", "#oppHalf", "#btnRps"]) $(s).classList.toggle("hidden", !room);
   if (room) {
     $("#roomLabel").textContent = `ルーム: ${room} / プレイヤー${seat}`;
     history.replaceState(null, "", `?room=${encodeURIComponent(room)}&seat=${seat}`);
     connect();
+    announceRoom({ room, seat, name: session.name });
   }
   if (!loadLocal()) startGame(savedDeck() || SAMPLE_DECK); else { render(); schedulePublish(); }
   if (sharedDeckId) { openSharedDeck(sharedDeckId); sharedDeckId = null; }
@@ -1569,13 +1703,15 @@ const validRoom = r => /^[A-Za-z0-9_-]{1,40}$/.test(r);
   const room = params.get("room"), seat = +params.get("seat");
   $("#inName").value = name;
   $("#inRoom").value = room && validRoom(room) ? room : Math.random().toString(36).slice(2, 8);
+  if (room && validRoom(room) && params.get("watch")) return enter(room, "watch", name);
   if (room && validRoom(room) && (seat === 1 || seat === 2) && name) return enter(room, seat, name);
+  joinLobby(); renderRoomList();
   for (const s of ["#roomInfo", "#oppTray", "#oppHalf", "#btnRps"]) $(s).classList.add("hidden");
   $("#lobbyModal").classList.add("open");
   document.querySelectorAll("#lobbyModal [data-seat]").forEach(b => b.onclick = () => {
     const r = $("#inRoom").value.trim();
     if (!validRoom(r)) { $("#lobbyError").textContent = "ルームコードは英数字・-・_ で40文字までにしてください"; return; }
-    enter(r, +b.dataset.seat, $("#inName").value.trim());
+    enter(r, b.dataset.seat === "watch" ? "watch" : +b.dataset.seat, $("#inName").value.trim());
   });
   $("#btnSolo").onclick = () => enter(null, 0, $("#inName").value.trim());
 })();
