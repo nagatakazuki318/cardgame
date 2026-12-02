@@ -163,19 +163,20 @@ function rowsToText(rows) {
   }).join("\n");
 }
 // デッキのテキストを「メイン」と「超次元」に分ける（「## 超次元ゾーン」の行から下が超次元）
-const HYPER_MARK = "## 超次元ゾーン", GR_MARK = "## GRゾーン";
+const HYPER_MARK = "## 超次元ゾーン", GR_MARK = "## GRゾーン", KINDAN_MARK = "## 禁断";
 function splitSections(text) {
-  const sec = { main: [], hyper: [], gr: [] }; let cur = sec.main;
+  const sec = { main: [], hyper: [], gr: [], kindan: [] }; let cur = sec.main;
   for (const line of String(text || "").split("\n")) {
     if (/^#+\s*超次元/.test(line.trim())) { cur = sec.hyper; continue; }
     if (/^#+\s*GR/i.test(line.trim())) { cur = sec.gr; continue; }
+    if (/^#+\s*禁断/.test(line.trim())) { cur = sec.kindan; continue; }
     cur.push(line);
   }
-  return { main: sec.main.join("\n"), hyper: sec.hyper.join("\n"), gr: sec.gr.join("\n") };
+  return { main: sec.main.join("\n"), hyper: sec.hyper.join("\n"), gr: sec.gr.join("\n"), kindan: sec.kindan.join("\n") };
 }
 function startGame(text) {
   const sec = splitSections(text);
-  const list = parseDeck(sec.main), hyperList = parseDeck(sec.hyper).slice(0, 20), grList = parseDeck(sec.gr).slice(0, 30);
+  const list = parseDeck(sec.main), hyperList = parseDeck(sec.hyper).slice(0, 20), grList = parseDeck(sec.gr).slice(0, 30), kindanList = parseDeck(sec.kindan).slice(0, 10);
   if (!list.length) { alert("デッキが空です"); return; }
   try { localStorage.setItem("cardgame:deck", text); } catch (e) {}
   state = emptyState();
@@ -186,6 +187,13 @@ function startGame(text) {
   // GRのカードは山札とは別にシャッフルしてGRゾーンへ
   for (const c of grList) { const id = newId(); state.cards[id] = { ...c, gr: true }; state.gr.push(id); }
   shuffle(state.gr);
+  // 禁断のカード（ドルマゲドンX・ゼーロなど）は山札に混ぜず、表向きでバトルゾーンの右寄りに並べておく
+  const k1 = 0.94, kStep = kindanList.length > 1 ? Math.min(0.09, 0.5 / (kindanList.length - 1)) : 0;
+  kindanList.forEach((c, i) => {
+    const id = newId(); state.cards[id] = c;
+    toTable(id, k1 - (kindanList.length - 1 - i) * kStep, 0.17);
+    state.table[id].faceUp = true;
+  });
   for (let i = 0; i < 5 && state.deck.length; i++) toTable(state.deck[0], 0.1, 0.52, "shield");
   for (let i = 0; i < 5 && state.deck.length; i++) toHand(state.deck[0]);
   selected = null; save(); render();
@@ -1222,28 +1230,28 @@ addEventListener("keydown", e => {
 // ---------- 設定 / ルーム ----------
 // デッキ設定：「枚数・カード名・画像URL」の表で入力（メインデッキと超次元ゾーンの2つ）。テキストでまとめて貼り付けもできる
 const setupModal = $("#setupModal"), deckText = $("#deckText");
-let deckRows = { main: [], hyper: [], gr: [] }, textMode = false;
-const TBODY = { main: "#deckRows", hyper: "#hyperRows", gr: "#grRows" };
+let deckRows = { main: [], hyper: [], gr: [], kindan: [] }, textMode = false;
+const TBODY = { main: "#deckRows", hyper: "#hyperRows", gr: "#grRows", kindan: "#kindanRows" };
 function savedDeck() { try { return localStorage.getItem("cardgame:deck"); } catch (e) { return null; } }
 const countRows = rows => rows.reduce((a, r) => a + (r.name || r.img ? Math.max(0, r.n | 0) : 0), 0);
 function editorText() {
   if (textMode) return deckText.value;
-  const hyper = rowsToText(deckRows.hyper), gr = rowsToText(deckRows.gr);
-  return rowsToText(deckRows.main) + (hyper ? `\n${HYPER_MARK}\n${hyper}` : "") + (gr ? `\n${GR_MARK}\n${gr}` : "");
+  const hyper = rowsToText(deckRows.hyper), gr = rowsToText(deckRows.gr), kindan = rowsToText(deckRows.kindan);
+  return rowsToText(deckRows.main) + (hyper ? `\n${HYPER_MARK}\n${hyper}` : "") + (gr ? `\n${GR_MARK}\n${gr}` : "") + (kindan ? `\n${KINDAN_MARK}\n${kindan}` : "");
 }
 function updateCount() {
-  const sec = splitSections(editorText()), n = parseDeck(sec.main).length, h = parseDeck(sec.hyper).length, g = parseDeck(sec.gr).length;
-  $("#deckCount").textContent = `メインデッキ ${n} 枚 ／ 超次元ゾーン ${h} 枚 ／ GRゾーン ${g} 枚` + (n > 120 ? "（メインは120枚まで）" : "") + (h > 20 ? "（超次元は20枚まで）" : "") + (g > 30 ? "（GRは30枚まで）" : "");
+  const sec = splitSections(editorText()), n = parseDeck(sec.main).length, h = parseDeck(sec.hyper).length, g = parseDeck(sec.gr).length, k = parseDeck(sec.kindan).length;
+  $("#deckCount").textContent = `メインデッキ ${n} 枚 ／ 超次元ゾーン ${h} 枚 ／ GRゾーン ${g} 枚` + (k ? ` ／ 禁断 ${k} 枚` : "") + (n > 120 ? "（メインは120枚まで）" : "") + (h > 20 ? "（超次元は20枚まで）" : "") + (g > 30 ? "（GRは30枚まで）" : "") + (k > 10 ? "（禁断は10枚まで）" : "");
 }
 function renderDeckRows() {
-  for (const key of ["main", "hyper", "gr"]) {
+  for (const key of ["main", "hyper", "gr", "kindan"]) {
     const body = $(TBODY[key]); body.innerHTML = "";
     deckRows[key].forEach((r, i) => {
       const tr = document.createElement("tr");
       const urlCell = cls => `<td><div class="d-url-cell"><input type="text" class="${cls}" placeholder="https://..."><img class="d-thumb" alt=""></div></td>`;
       tr.innerHTML = `<td><input type="number" min="1" max="60" class="d-n"></td>
         <td><div class="d-name-cell"><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）">${key === "main" ? `<button class="d-d2" title="D2フィールド（バトルゾーンで横向きに置く）">D2</button>` : ""}</div></td>
-        ${urlCell("d-img")}${key === "hyper" ? urlCell("d-img2") : ""}
+        ${urlCell("d-img")}${key === "hyper" || key === "kindan" ? urlCell("d-img2") : ""}
         <td><button class="d-del" title="この行を消す">×</button></td>`;
       const n = tr.querySelector(".d-n"), name = tr.querySelector(".d-name");
       n.value = r.n; name.value = r.name;
@@ -1269,7 +1277,7 @@ function renderDeckRows() {
 }
 function loadEditor(text) {
   const sec = splitSections(text);
-  deckRows = { main: parseRows(sec.main), hyper: parseRows(sec.hyper), gr: parseRows(sec.gr) };
+  deckRows = { main: parseRows(sec.main), hyper: parseRows(sec.hyper), gr: parseRows(sec.gr), kindan: parseRows(sec.kindan) };
   if (!deckRows.main.length) deckRows.main.push({ n: 4, name: "", img: "" });
 }
 function setTextMode(on) {
@@ -1286,7 +1294,7 @@ $("#btnSetup").onclick = () => {
   loadEditor(savedDeck() || SAMPLE_DECK);
   renderDeckRows(); setupModal.classList.add("open");
 };
-for (const [btn, key] of [["#btnAddRow", "main"], ["#btnAddHyper", "hyper"], ["#btnAddGr", "gr"]]) {
+for (const [btn, key] of [["#btnAddRow", "main"], ["#btnAddHyper", "hyper"], ["#btnAddGr", "gr"], ["#btnAddKindan", "kindan"]]) {
   $(btn).onclick = () => { deckRows[key].push({ n: 1, name: "", img: "" }); renderDeckRows(); $(`${TBODY[key]} tr:last-child .d-name`)?.focus(); };
 }
 $("#btnTextMode").onclick = () => setTextMode(!textMode);
@@ -1343,14 +1351,14 @@ async function loadLibList() {
   if (!data.length) { box.innerHTML = '<div class="hint">見つかりませんでした</div>'; return; }
   const keys = deckKeys();
   for (const d of data) {
-    const sec = splitSections(d.deck), main = parseDeck(sec.main), h = parseDeck(sec.hyper).length, g = parseDeck(sec.gr).length;
+    const sec = splitSections(d.deck), main = parseDeck(sec.main), h = parseDeck(sec.hyper).length, g = parseDeck(sec.gr).length, k = parseDeck(sec.kindan).length;
     const item = document.createElement("div"); item.className = "lib-item";
     const img = document.createElement("img"); img.alt = ""; img.referrerPolicy = "no-referrer";
     const first = main.find(c => validImg(c.img)); if (first) img.src = first.img; img.onerror = () => img.removeAttribute("src");
     const info = document.createElement("div"); info.className = "lib-info";
     const title = document.createElement("div"); title.className = "lib-title"; title.textContent = d.name;
     const meta = document.createElement("div"); meta.className = "lib-meta";
-    meta.textContent = `${d.author || "名無し"} ・ メイン${main.length}枚` + (h ? ` ・ 超次元${h}枚` : "") + (g ? ` ・ GR${g}枚` : "") + ` ・ ${new Date(d.updated_at).toLocaleDateString()}` + (keys[d.id] ? " ・ 自分のデッキ" : "");
+    meta.textContent = `${d.author || "名無し"} ・ メイン${main.length}枚` + (h ? ` ・ 超次元${h}枚` : "") + (g ? ` ・ GR${g}枚` : "") + (k ? ` ・ 禁断${k}枚` : "") + ` ・ ${new Date(d.updated_at).toLocaleDateString()}` + (keys[d.id] ? " ・ 自分のデッキ" : "");
     info.append(title, meta);
     const btns = document.createElement("div"); btns.className = "btns";
     const bOpen = document.createElement("button"); bOpen.className = "primary"; bOpen.textContent = "開く";
@@ -1396,7 +1404,7 @@ $("#libMine").onchange = loadLibList;
 // ---------- 画像からデッキを読み込む ----------
 // デッキの画像（カードが格子状に並んだもの）から、カードを1枚ずつ切り出す。
 // カードのあいだは白い（明るい）すき間なので、「ほぼ全部が明るい行・列」で区切る
-const IMPORT_ZONES = { main: "メインデッキ", hyper: "超次元ゾーン", gr: "GRゾーン", skip: "取り込まない" };
+const IMPORT_ZONES = { main: "メインデッキ", hyper: "超次元ゾーン", gr: "GRゾーン", kindan: "禁断", skip: "取り込まない" };
 let importData = null;   // [{ zone, groups: [{ blob, thumb, n, fp }] }]
 function runs(vals, thr, minLen) {
   const out = []; let s = -1;
@@ -1525,14 +1533,14 @@ $("#importOk").onclick = async () => {
   const btn = $("#importOk"); btn.disabled = true;
   const todo = importData.flatMap(s => s.zone === "skip" ? [] : s.groups.filter(g => g.n > 0).map(g => ({ s, g })));
   try {
-    const rows = { main: [], hyper: [], gr: [] };
+    const rows = { main: [], hyper: [], gr: [], kindan: [] };
     let done = 0;
     for (const { s, g } of todo) {
       btn.textContent = `アップロード中 ${++done}/${todo.length}`;
       rows[s.zone].push({ n: g.n, name: "", img: await uploadCard(g.canvas), img2: "" });
     }
     if (textMode) setTextMode(false);
-    for (const k of ["main", "hyper", "gr"]) {
+    for (const k of ["main", "hyper", "gr", "kindan"]) {
       if (!rows[k].length) continue;
       deckRows[k] = $("#importReplace").checked ? rows[k] : deckRows[k].filter(r => r.name || r.img).concat(rows[k]);
     }
