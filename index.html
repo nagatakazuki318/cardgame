@@ -265,8 +265,14 @@
         <tbody id="grRows"></tbody>
       </table>
       <button id="btnAddGr">＋ 行を追加</button>
+      <h4 class="deck-sec">禁断ゾーン <span class="hint">（ドルマゲドンX・ゼーロなど。山札に混ぜず、最初から禁断ゾーン（バトルゾーンの右端）に表向きで置きます）</span></h4>
+      <table class="deck-table">
+        <thead><tr><th>枚数</th><th>カード名</th><th>画像のURL</th><th></th></tr></thead>
+        <tbody id="kindanRows"></tbody>
+      </table>
+      <button id="btnAddKindan">＋ 行を追加</button>
     </div>
-    <textarea id="deckText" class="hidden" placeholder="1行に「枚数 カード名 / / / 画像URL」、または表計算ソフトから「枚数・カード名・URL」の列をそのまま貼り付け。「## 超次元ゾーン」「## GRゾーン」の行から下はそれぞれのゾーンのカードになります"></textarea>
+    <textarea id="deckText" class="hidden" placeholder="1行に「枚数 カード名 / / / 画像URL」、または表計算ソフトから「枚数・カード名・URL」の列をそのまま貼り付け。「## 超次元ゾーン」「## GRゾーン」「## 禁断ゾーン」の行から下はそれぞれのゾーンのカードになります"></textarea>
     <div class="btns" style="justify-content:space-between; align-items:center; margin-top:6px">
       <span class="hint" id="deckCount" style="margin:0"></span>
       <span class="btns">
