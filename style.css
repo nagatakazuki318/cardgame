@@ -94,6 +94,13 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 #peekList .card { cursor: grab; }
 #peekList .card.lifted { opacity: .3; }
 .card.stack-target { outline: 3px solid var(--accent); }
+/* 下に重ねるとき：枠を点線にして、カードの下に「下に重ねる」と出す */
+.card.stack-under { outline-style: dashed; }
+.card.stack-under::after { content: "下に重ねる"; position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); color: #222; font-size: 10px; text-align: center; z-index: 4; }
+/* 重なっている枚数（山の一番上のカードに出す） */
+.stack-count { position: absolute; right: 2px; bottom: 2px; z-index: 3; background: rgba(0,0,0,.8); color: #fff; border: 1px solid var(--accent);
+  border-radius: 8px; padding: 0 4px; font-size: clamp(8px, calc(var(--cw) * 0.15), 12px); font-weight: bold; line-height: 1.4; pointer-events: none; }
+.card.opp-card .stack-count { transform: rotate(180deg); }
 
 /* 手札：大きさの切り替えと「別ウィンドウ」（ページ内で動かせるパネル） */
 #handTray { --cw: var(--hand-cw, 84px); --ch: calc(var(--hand-cw, 84px) * 1.4); }
@@ -218,7 +225,7 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 .lib-item .lib-meta { color: var(--muted); font-size: 12px; }
 .lib-item .btns { flex: 0 0 auto; }
 @media (max-width: 600px) { .lib-save { grid-template-columns: 1fr 1fr; } .lib-search { flex-wrap: wrap; } }
-/* D2フィールド：デッキ設定で「D2」に印を付けたカード。画像は縦長のまま入っている */
+/* 横向きのカード（旧D2フィールド）：デッキ設定で「横向き」に印を付けたカード。画像は縦長のまま入っている */
 .d-name-cell { display: flex; gap: 4px; align-items: center; }
 .d-name-cell .d-name { flex: 1; min-width: 0; }
 .d-d2 { flex: 0 0 auto; padding: 4px 6px; font-size: 11px; opacity: 0; }
