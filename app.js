@@ -33,13 +33,7 @@ const GUIDES = [
   // GRゾーン（GR専用の山札）は超次元の下、盤面の外
   { key: "gr", name: "GR", r: [1.012, 0.68, 1.172, 0.99], outside: true },
   { key: "mana", name: "マナゾーン", r: [0.008, 0.68, 0.992, 0.99] },
-  // 禁断ゾーン（ドルマゲドンX・ゼーロなど、最初から場に置くカード）はバトルゾーンの右端。使うデッキのときだけ出す
-  // カードは自由に置けて、上に重ねられる（山札から落とすと裏向き＝封印）
-  { key: "kindan", name: "禁断ゾーン", r: [0.66, 0.015, 0.992, 0.33] },
 ];
-// 禁断ゾーンを出しているときは、バトルゾーンの枠をその左までにする
-const BATTLE_WITH_KINDAN = [0.008, 0.015, 0.65, 0.33];
-function guideRect(g, kindanOn) { return g.key === "battle" && kindanOn ? BATTLE_WITH_KINDAN : g.r; }
 // この3つの枠に置いたカードは吸いついて自動で並ぶ
 const SNAP = ["shield", "mana", "grave", "hyper", "temp"];
 const GR_POS = { x: 1.092, y: 0.845 };
@@ -47,12 +41,9 @@ const BIG = 1.8;   // 一時置き場のカードの大きさ（ふつうの何�
 const PILES = ["grave", "hyper"];   // 1つの山に重ねて、押すと一覧が開くゾーン
 const PILE_NAME = { grave: "墓地", hyper: "超次元ゾーン" };
 function zoneAt(x, y) {
-  const g = GUIDES.find(g => (SNAP.includes(g.key) || (g.key === "kindan" && myKindanOn())) && x >= g.r[0] && x <= g.r[2] && y >= g.r[1] && y <= g.r[3]);
+  const g = GUIDES.find(g => SNAP.includes(g.key) && x >= g.r[0] && x <= g.r[2] && y >= g.r[1] && y <= g.r[3]);
   return g ? g.key : null;
 }
-// 禁断ゾーンを使うか：デッキ設定に「禁断ゾーン」があるか、禁断ゾーンにカードがあるとき
-function hasKindan() { try { return /^#+\s*禁断/m.test(savedDeck() || ""); } catch (e) { return false; } }
-const myKindanOn = () => hasKindan() || Object.values(state.table).some(t => t.zone === "kindan");
 
 let session = { room: null, seat: 0, name: "" };
 let sb = null, channel = null, publishTimer = null;
@@ -113,7 +104,7 @@ function toTable(id, x, y, zone = null, slot = null) {
     // シールドは「どの山に重なっているか」を slot で持つ（1枚だけなら自分のID）
     slot: zone === "shield" ? (slot || id) : null,
     // バトルゾーンで重ねたカードは、いちばん下のカードのIDを bslot に持つ（進化など）
-    bslot: (!zone || zone === "kindan") && slot ? slot : null,
+    bslot: !zone && slot ? slot : null,
     side: was ? was.side || 0 : 0,   // 両面カードの向き（0=表面, 1=裏面）
     peek: !faceUp && was ? !!was.peek : false,   // 裏向きのまま自分だけ見ている
   };
@@ -172,7 +163,7 @@ function rowsToText(rows) {
   }).join("\n");
 }
 // デッキのテキストを「メイン」と「超次元」に分ける（「## 超次元ゾーン」の行から下が超次元）
-const HYPER_MARK = "## 超次元ゾーン", GR_MARK = "## GRゾーン", KINDAN_MARK = "## 禁断ゾーン";
+const HYPER_MARK = "## 超次元ゾーン", GR_MARK = "## GRゾーン", KINDAN_MARK = "## 禁断";
 function splitSections(text) {
   const sec = { main: [], hyper: [], gr: [], kindan: [] }; let cur = sec.main;
   for (const line of String(text || "").split("\n")) {
@@ -196,12 +187,11 @@ function startGame(text) {
   // GRのカードは山札とは別にシャッフルしてGRゾーンへ
   for (const c of grList) { const id = newId(); state.cards[id] = { ...c, gr: true }; state.gr.push(id); }
   shuffle(state.gr);
-  // 禁断ゾーンのカード（ドルマゲドンX・ゼーロなど）は表向きで禁断ゾーンに横に並べる。封印は各自で山札から重ねる
-  const kr = GUIDES.find(g => g.key === "kindan").r, k0 = kr[0] + 0.045, k1 = kr[2] - 0.045;
-  const kStep = kindanList.length > 1 ? Math.min(0.09, (k1 - k0) / (kindanList.length - 1)) : 0;
+  // 禁断のカード（ドルマゲドンX・ゼーロなど）は山札に混ぜず、表向きでバトルゾーンの右寄りに並べておく
+  const k1 = 0.94, kStep = kindanList.length > 1 ? Math.min(0.09, 0.5 / (kindanList.length - 1)) : 0;
   kindanList.forEach((c, i) => {
     const id = newId(); state.cards[id] = c;
-    toTable(id, kindanList.length > 1 ? k0 + i * kStep : (kr[0] + kr[2]) / 2, 0.19, "kindan");
+    toTable(id, k1 - (kindanList.length - 1 - i) * kStep, 0.17);
     state.table[id].faceUp = true;
   });
   for (let i = 0; i < 5 && state.deck.length; i++) toTable(state.deck[0], 0.1, 0.52, "shield");
@@ -212,7 +202,7 @@ function startGame(text) {
 // ---------- 同期（Supabase） ----------
 function publicBoard() {
   return {
-    name: session.name, deck: state.deck.length, gr: state.gr.length, grOn: state.gr.length > 0 || hasGr(), kindanOn: myKindanOn(), hand: state.hand.length, back: mySleeve() || null,
+    name: session.name, deck: state.deck.length, gr: state.gr.length, grOn: state.gr.length > 0 || hasGr(), hand: state.hand.length, back: mySleeve() || null,
     handIds: [...state.hand],   // 手札の並び（中身は送らない）。相手が手札のカードを選べるように
     points: [...points],   // 選択している相手のカード
     rps,                   // じゃんけん { n: 回数, hand: "g"|"c"|"p"|null }
@@ -324,17 +314,15 @@ function place(el, x, y, half) {
   el.style.left = x * half.clientWidth + "px";
   el.style.top = y * half.clientHeight + "px";
 }
-function guides(half, mirror, cards, showGr, showKindan) {
-  for (const g0 of GUIDES) {
-    const { key, name, outside } = g0, [x0, y0, x1, y1] = guideRect(g0, showKindan);
+function guides(half, mirror, cards, showGr) {
+  for (const { key, name, r: [x0, y0, x1, y1], outside } of GUIDES) {
     if (key === "gr" && !showGr) continue;   // GRを使わないデッキでは枠を出さない
-    if (key === "kindan" && !showKindan) continue;   // 禁断ゾーンも使うデッキのときだけ
     const g = document.createElement("div"); g.className = "guide" + (outside ? " outside" : ""); g.dataset.key = key;
     const inZone = cards.filter(c => c.zone === key), n = inZone.length;
     if (key === "shield") {
       const stacks = new Set(inZone.map(c => c.slot || c.id)).size;   // 重ねたシールドは1つと数える
       g.textContent = stacks === n ? `${name}（${n}つ）` : `${name}（${stacks}つ・${n}枚）`;
-    } else g.textContent = SNAP.includes(key) || key === "kindan" ? `${name}（${n}枚）` : name;
+    } else g.textContent = SNAP.includes(key) ? `${name}（${n}枚）` : name;
     const [a, b, c, d] = mirror ? [1 - x1, 1 - y1, 1 - x0, 1 - y0] : [x0, y0, x1, y1];
     Object.assign(g.style, { left: a * 100 + "%", top: b * 100 + "%", width: (c - a) * 100 + "%", height: (d - b) * 100 + "%" });
     half.appendChild(g);
@@ -393,7 +381,7 @@ function pileEl(count, label, gr = false, faceCard = null) {
 }
 // 送られてきた盤面（相手・観戦）を片側に描く。mirror: 向かい側から見る（上下左右を反転）。interactive: 相手のカードを選べる
 function drawBoardHalf(half, b, mirror, interactive) {
-  guides(half, mirror, b?.table || [], !!b?.grOn, !!b?.kindanOn || (b?.table || []).some(t => t.zone === "kindan"));
+  guides(half, mirror, b?.table || [], !!b?.grOn);
   if (!b) return;
   const at = (x, y) => mirror ? [1 - x, 1 - y] : [x, y], who = interactive ? "相手の" : "";
   const od = pileEl(b.deck, who + "山札"); if (mirror) od.classList.add("opp-pile"); place(od, ...at(DECK_POS.x, DECK_POS.y), half); half.appendChild(od);
@@ -438,7 +426,7 @@ function render() {
   const me = $("#myHalf"); me.innerHTML = "";
   const mine = Object.entries(state.table).map(([id, t]) => ({ id, ...t }));
   const myGrOn = state.gr.length > 0 || hasGr();
-  guides(me, false, mine, myGrOn, myKindanOn());
+  guides(me, false, mine, myGrOn);
   const myPos = layout(mine, me); lastMyPos = myPos;
   for (const id of [...tableSel]) if (!state.table[id]) tableSel.delete(id);
   const deck = pileEl(state.deck.length, "山札"); deck.id = "myDeck"; place(deck, DECK_POS.x, DECK_POS.y, me); me.appendChild(deck);
@@ -597,7 +585,7 @@ function highlightDrop(x, y) {
   let zone = null;
   if (t === "table") { const r = $("#myHalf").getBoundingClientRect(); zone = zoneAt((x - r.left) / r.width, (y - r.top) / r.height); }
   document.querySelectorAll("#myHalf .guide").forEach(g => g.classList.toggle("hot", g.dataset.key === zone));
-  const base = t === "table" && (zone === "shield" || zone === "kindan" || !zone) ? cardUnder(x, y, draggingId, zone) : null;
+  const base = t === "table" && (zone === "shield" || !zone) ? cardUnder(x, y, draggingId, zone) : null;
   document.querySelectorAll("#myHalf .card.stack-target").forEach(c => c.classList.remove("stack-target"));
   if (base) document.querySelector(`#myHalf .card[data-id="${base}"]`)?.classList.add("stack-target");
 }
@@ -610,10 +598,10 @@ function drop(id, from, x, y) {
     else if (t === "hand") toHand(id);
     else {
       const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height;
-      const zone = zoneAt(nx, ny), base = zone === "shield" || zone === "kindan" || !zone ? cardUnder(x, y, id, zone) : null;
+      const zone = zoneAt(nx, ny), base = zone === "shield" || !zone ? cardUnder(x, y, id, zone) : null;
       if (zone === "shield") toTable(id, nx, ny, zone, base ? state.table[base].slot || base : null);
       else if (base) {
-        // バトルゾーン・禁断ゾーンでカードの上に落としたら、そのカードの真上（少し上）にぴったり置く。置いたあとはそれぞれ別々に動く
+        // バトルゾーンでカードの上に落としたら、そのカードの真上（少し上）にぴったり置く。置いたあとはそれぞれ別々に動く
         const p = lastMyPos[base] || state.table[base], ch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ch")) || 84;
         toTable(id, p.x, p.y - (ch * 0.14) / r.height, zone);
       } else toTable(id, nx, ny, zone);
@@ -648,7 +636,7 @@ function onClick(kind, id, ev) {
     const zone = state.table[id]?.zone;
     if (PILES.includes(zone)) { openGrave("me", zone); return; }   // 墓地・超次元は押すと一覧を開く
     // バトルゾーンとマナのカードはクリックでタップ／アンタップ
-    if (!zone || zone === "mana" || zone === "kindan") { selected = null; toggleTap(id); return; }
+    if (!zone || zone === "mana") { selected = null; toggleTap(id); return; }
     openCardMenu(id);   // シールドはクリックでメニュー
   }
 }
@@ -816,13 +804,13 @@ function dropGroup(dragId, x, y) {
     else if (t === "gr") { ids.forEach(takeOut); if (deckSide(y, "#myGr") === "bottom") state.gr.push(...ids); else state.gr.unshift(...ids); }
     else {
       const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height, zone = zoneAt(nx, ny);
-      if (zone && zone !== "kindan") ids.forEach(i => toTable(i, nx, ny, zone));
+      if (zone) ids.forEach(i => toTable(i, nx, ny, zone));
       else {
-        // バトルゾーン・禁断ゾーンへは、並び方を保ったまま同じだけずらす（重ねた山も保つ）
+        // バトルゾーンへは、並び方を保ったまま同じだけずらす（重ねた山も保つ）
         const p0 = lastMyPos[dragId] || state.table[dragId], dx = nx - p0.x, dy = ny - p0.y;
         for (const i of ids) {
-          const p = lastMyPos[i] || state.table[i], b = state.table[i].bslot, px = p.x + dx, py = p.y + dy;
-          toTable(i, px, py, zoneAt(px, py) === "kindan" ? "kindan" : null, b && ids.includes(b) ? b : null);
+          const p = lastMyPos[i] || state.table[i], b = state.table[i].bslot;
+          toTable(i, p.x + dx, p.y + dy, null, b && ids.includes(b) ? b : null);
         }
       }
     }
@@ -1253,7 +1241,7 @@ function editorText() {
 }
 function updateCount() {
   const sec = splitSections(editorText()), n = parseDeck(sec.main).length, h = parseDeck(sec.hyper).length, g = parseDeck(sec.gr).length, k = parseDeck(sec.kindan).length;
-  $("#deckCount").textContent = `メインデッキ ${n} 枚 ／ 超次元ゾーン ${h} 枚 ／ GRゾーン ${g} 枚` + (k ? ` ／ 禁断ゾーン ${k} 枚` : "") + (n > 120 ? "（メインは120枚まで）" : "") + (h > 20 ? "（超次元は20枚まで）" : "") + (g > 30 ? "（GRは30枚まで）" : "") + (k > 10 ? "（禁断は10枚まで）" : "");
+  $("#deckCount").textContent = `メインデッキ ${n} 枚 ／ 超次元ゾーン ${h} 枚 ／ GRゾーン ${g} 枚` + (k ? ` ／ 禁断 ${k} 枚` : "") + (n > 120 ? "（メインは120枚まで）" : "") + (h > 20 ? "（超次元は20枚まで）" : "") + (g > 30 ? "（GRは30枚まで）" : "") + (k > 10 ? "（禁断は10枚まで）" : "");
 }
 function renderDeckRows() {
   for (const key of ["main", "hyper", "gr", "kindan"]) {
@@ -1416,7 +1404,7 @@ $("#libMine").onchange = loadLibList;
 // ---------- 画像からデッキを読み込む ----------
 // デッキの画像（カードが格子状に並んだもの）から、カードを1枚ずつ切り出す。
 // カードのあいだは白い（明るい）すき間なので、「ほぼ全部が明るい行・列」で区切る
-const IMPORT_ZONES = { main: "メインデッキ", hyper: "超次元ゾーン", gr: "GRゾーン", kindan: "禁断ゾーン", skip: "取り込まない" };
+const IMPORT_ZONES = { main: "メインデッキ", hyper: "超次元ゾーン", gr: "GRゾーン", kindan: "禁断", skip: "取り込まない" };
 let importData = null;   // [{ zone, groups: [{ blob, thumb, n, fp }] }]
 function runs(vals, thr, minLen) {
   const out = []; let s = -1;

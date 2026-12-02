@@ -187,8 +187,6 @@ label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: 12px;
 #handActions { margin: 2px 0 6px; align-items: center; }
 #handActions button { padding: 3px 8px; font-size: 12px; }
 .guide[data-key="gr"] { background: #3a2a1e; border-color: #b07a3c; }
-.guide[data-key="kindan"] { background: rgba(120, 20, 40, .28); border: 1px solid #b0384f; color: rgba(255,200,210,.6); z-index: 0; }
-.guide[data-key="kindan"].hot { background: rgba(242,177,52,.18); border-color: var(--accent); color: var(--accent); }
 /* 画像からの読み込み */
 #importModal { z-index: 90; }
 .import-sec { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin: 8px 0; }
