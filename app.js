@@ -1251,7 +1251,7 @@ function renderDeckRows() {
       const urlCell = cls => `<td><div class="d-url-cell"><input type="text" class="${cls}" placeholder="https://..."><img class="d-thumb" alt=""></div></td>`;
       tr.innerHTML = `<td><input type="number" min="1" max="60" class="d-n"></td>
         <td><div class="d-name-cell"><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）">${key === "main" ? `<button class="d-d2" title="D2フィールド（バトルゾーンで横向きに置く）">D2</button>` : ""}</div></td>
-        ${urlCell("d-img")}${key === "hyper" ? urlCell("d-img2") : ""}
+        ${urlCell("d-img")}${key === "hyper" || key === "kindan" ? urlCell("d-img2") : ""}
         <td><button class="d-del" title="この行を消す">×</button></td>`;
       const n = tr.querySelector(".d-n"), name = tr.querySelector(".d-name");
       n.value = r.n; name.value = r.name;
