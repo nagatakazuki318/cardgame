@@ -86,7 +86,37 @@ function takeOut(id) {
   state.gr = state.gr.filter(x => x !== id);
   state.hand = state.hand.filter(x => x !== id);
   const was = state.table[id]; delete state.table[id];
+  // 重なりのいちばん下（slot / bslot の持ち主）が抜けたら、残りのうち一番下のカードを新しい持ち主にする
+  for (const key of ["slot", "bslot"]) {
+    const rest = Object.entries(state.table).filter(([i, t]) => t[key] === id && i !== id);
+    if (!rest.length) continue;
+    const root = rest.reduce((a, b) => a[1].z <= b[1].z ? a : b)[0];
+    for (const [, t] of rest) t[key] = root;
+  }
   return was;
+}
+// 重なり（同じ山）の目印。シールドは slot、バトルゾーンは bslot
+const stackKey = t => t.zone === "shield" ? "s:" + (t.slot || t.id) : !t.zone ? "b:" + (t.bslot || t.id) : null;
+function stackOf(id) {
+  const k = stackKey({ id, ...state.table[id] });
+  return Object.entries(state.table).filter(([i, t]) => stackKey({ id: i, ...t }) === k).map(([i]) => i);
+}
+// cards: [{id, zone, slot, bslot, z}] → 2枚以上の重なりの一番上のカード id ごとの枚数
+function stackCounts(cards) {
+  const g = {};
+  for (const c of cards) { const k = stackKey(c); if (k) (g[k] = g[k] || []).push(c); }
+  const out = {};
+  for (const list of Object.values(g)) if (list.length > 1) out[list.reduce((a, b) => a.z >= b.z ? a : b).id] = list.length;
+  return out;
+}
+function addStackBadge(el, n) {
+  if (!n) return;
+  const b = document.createElement("div"); b.className = "stack-count"; b.textContent = `${n}枚`; el.appendChild(b);
+}
+// カードの上に落とすとき、カードの下 1/3 なら「下に重ねる」
+function stackUnder(baseId, y) {
+  const el = document.querySelector(`#myHalf .card[data-id="${baseId}"]`); if (!el) return false;
+  const r = el.getBoundingClientRect(); return y > r.top + r.height * 0.67;
 }
 function toTable(id, x, y, zone = null, slot = null) {
   const fromDeck = state.deck.includes(id);
@@ -140,8 +170,8 @@ function parseRows(text) {
       urls.unshift(u[1]); line = line.slice(0, u.index + u[0].indexOf(u[1])).replace(/[\s\/]+$/, "");
     }
     const img = urls[0] || "", img2 = urls[1] || "";
-    // 行の頭の「[D2]」は D2フィールドの印（バトルゾーンで横向きに置く）
-    const d2m = line.match(/^[\[【]\s*D2\s*[\]】]\s*/i); if (d2m) line = line.slice(d2m[0].length);
+    // 行の頭の「[横向き]」（以前の「[D2]」）は横向きの印（バトルゾーンで横向きに置く）
+    const d2m = line.match(/^[\[【]\s*(?:D2|横向き)\s*[\]】]\s*/i); if (d2m) line = line.slice(d2m[0].length);
     const [name = "", cost, civ] = line.split("/").map(s => s.trim());
     if (!name && !img) continue;   // 「枚数 画像URL」だけでもOK
     rows.push({ n: count, name: name.slice(0, 40), cost: (cost || "").slice(0, 3), civ: civ || "", img, img2, d2: !!d2m });
@@ -159,7 +189,7 @@ function rowsToText(rows) {
     const name = (r.name || "").replace(/\//g, "／");
     const extra = r.cost || r.civ ? ` / ${r.cost || ""} / ${r.civ || ""}` : "";
     const imgs = r.img ? r.img + (r.img2 ? " / " + r.img2 : "") : "";
-    return [r.n, (r.d2 ? "[D2] " : "") + (name ? name + extra + (imgs ? (extra ? " / " : " / / / ") + imgs : "") : imgs)].join(" ");
+    return [r.n, (r.d2 ? "[横向き] " : "") + (name ? name + extra + (imgs ? (extra ? " / " : " / / / ") + imgs : "") : imgs)].join(" ");
   }).join("\n");
 }
 // デッキのテキストを「メイン」と「超次元」に分ける（「## 超次元ゾーン」の行から下が超次元）
@@ -386,9 +416,10 @@ function drawBoardHalf(half, b, mirror, interactive) {
   const at = (x, y) => mirror ? [1 - x, 1 - y] : [x, y], who = interactive ? "相手の" : "";
   const od = pileEl(b.deck, who + "山札"); if (mirror) od.classList.add("opp-pile"); place(od, ...at(DECK_POS.x, DECK_POS.y), half); half.appendChild(od);
   if (b.grOn) { const og = pileEl(b.gr, who + "GR", true); if (mirror) og.classList.add("opp-pile"); place(og, ...at(GR_POS.x, GR_POS.y), half); half.appendChild(og); }
-  const pos = layout(b.table, half);
+  const pos = layout(b.table, half), counts = stackCounts(b.table);
   for (const t of b.table) {
     const el = cardEl(t, t.faceUp); if (t.tapped) el.classList.add("tapped");
+    addStackBadge(el, counts[t.id]);
     // 向かい側のカードは上下逆にする。ただしマナは持ち主が逆さに置いているので、こちらからは正しい向きに見える
     // 一時置き場のカードは読めるよう、大きく正しい向きで出す
     if (t.zone === "temp") el.classList.add("big");
@@ -435,8 +466,10 @@ function render() {
     const gr = pileEl(state.gr.length, "GR", true); gr.id = "myGr"; place(gr, GR_POS.x, GR_POS.y, me); me.appendChild(gr);
     bindDrag(gr, "gr");
   }
+  const myCounts = stackCounts(mine);
   for (const [id, t] of Object.entries(state.table)) {
     const el = cardEl({ ...state.cards[id], side: t.side }, t.faceUp || t.peek);
+    addStackBadge(el, myCounts[id]);
     if (!t.faceUp && t.peek) el.classList.add("self-peek");   // 自分だけ見ている（相手には裏向き）
     if (t.zone === "temp") el.classList.add("big");
     el.classList.add("mine"); if (t.tapped) el.classList.add("tapped"); if (id === selected) el.classList.add("selected");
@@ -587,7 +620,8 @@ function highlightDrop(x, y) {
   document.querySelectorAll("#myHalf .guide").forEach(g => g.classList.toggle("hot", g.dataset.key === zone));
   const base = t === "table" && (zone === "shield" || !zone) ? cardUnder(x, y, draggingId, zone) : null;
   document.querySelectorAll("#myHalf .card.stack-target").forEach(c => c.classList.remove("stack-target"));
-  if (base) document.querySelector(`#myHalf .card[data-id="${base}"]`)?.classList.add("stack-target");
+  document.querySelectorAll("#myHalf .card.stack-under").forEach(c => c.classList.remove("stack-under"));
+  if (base) document.querySelector(`#myHalf .card[data-id="${base}"]`)?.classList.add("stack-target", ...(stackUnder(base, y) ? ["stack-under"] : []));
 }
 function drop(id, from, x, y) {
   const t = dropTarget(x, y);
@@ -599,11 +633,27 @@ function drop(id, from, x, y) {
     else {
       const r = $("#myHalf").getBoundingClientRect(), nx = (x - r.left) / r.width, ny = (y - r.top) / r.height;
       const zone = zoneAt(nx, ny), base = zone === "shield" || !zone ? cardUnder(x, y, id, zone) : null;
-      if (zone === "shield") toTable(id, nx, ny, zone, base ? state.table[base].slot || base : null);
-      else if (base) {
-        // バトルゾーンでカードの上に落としたら、そのカードの真上（少し上）にぴったり置く。置いたあとはそれぞれ別々に動く
-        const p = lastMyPos[base] || state.table[base], ch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ch")) || 84;
-        toTable(id, p.x, p.y - (ch * 0.14) / r.height, zone);
+      const under = base && stackUnder(base, y);
+      // 下に重ねるときは、その山のいちばん下のカードよりさらに下（z を小さく）にする
+      // 重ねる先の山の持ち主。動かすカード自身が持ち主なら、残りのうち一番下のカード
+      const rootOf = (b, key) => {
+        const r = state.table[b][key] || b; if (r !== id) return r;
+        const rest = stackOf(b).filter(i => i !== id); return rest.reduce((a, c) => state.table[a].z <= state.table[c].z ? a : c);
+      };
+      const putUnder = members => { const minZ = Math.min(...members.filter(i => i !== id).map(i => state.table[i].z)); state.table[id].z = minZ - 0.01; };
+      if (zone === "shield") {
+        const members = base ? stackOf(base) : [];
+        toTable(id, nx, ny, zone, base ? rootOf(base, "slot") : null);
+        if (under) putUnder(members);
+      } else if (base) {
+        // バトルゾーンでカードの上に落としたら、その山の一番上の真上（少し上）にぴったり置く。
+        // 下 1/3 に落としたら、山の一番下のさらに下（少し下）に置く。置いたあとも1枚ずつ別々に動く
+        const members = stackOf(base).filter(i => i !== id), root = rootOf(base, "bslot");
+        const pick = (cmp) => members.reduce((a, b) => cmp(state.table[a].z, state.table[b].z) ? a : b);
+        const ref = under ? pick((a, b) => a <= b) : pick((a, b) => a >= b);
+        const p = lastMyPos[ref] || state.table[ref], ch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ch")) || 84;
+        toTable(id, p.x, p.y + (under ? 1 : -1) * (ch * 0.14) / r.height, zone, root);
+        if (under) putUnder(members);
       } else toTable(id, nx, ny, zone);
     }
     if (t !== "table" && selected === id) selected = null;
@@ -808,8 +858,9 @@ function dropGroup(dragId, x, y) {
       else {
         // バトルゾーンへは、並び方を保ったまま同じだけずらす（重ねた山も保つ）
         const p0 = lastMyPos[dragId] || state.table[dragId], dx = nx - p0.x, dy = ny - p0.y;
+        const roots = Object.fromEntries(ids.map(i => [i, state.table[i].bslot]));   // 動かす途中で持ち主が変わらないよう先に覚える
         for (const i of ids) {
-          const p = lastMyPos[i] || state.table[i], b = state.table[i].bslot;
+          const p = lastMyPos[i] || state.table[i], b = roots[i];
           toTable(i, p.x + dx, p.y + dy, null, b && ids.includes(b) ? b : null);
         }
       }
@@ -1074,7 +1125,7 @@ function positionToolbar() {
   if (!el) { hideToolbar(); return; }
   const t = state.table[selected];
   const field = t.faceUp && !t.zone && state.cards[selected].d2;   // D2フィールドはタップでなく発動（180°回す）
-  $("#tbTap").textContent = field ? (t.tapped ? "発動前に戻す" : "発動（180°回す）") : (t.tapped ? "アンタップ" : "タップ");
+  $("#tbTap").textContent = field ? (t.tapped ? "元の向きに戻す" : "180°回す") : (t.tapped ? "アンタップ" : "タップ");
   $("#tbPeek").classList.toggle("hidden", t.faceUp);
   $("#tbPeek").textContent = t.peek ? "見るのをやめる" : "自分だけ見る";
   $("#tbFlip").textContent = isTwoSided(state.cards[selected]) && t.faceUp ? (t.side ? "表面にする" : "裏面にする") : (t.faceUp ? "裏にする" : "表にする");
@@ -1250,12 +1301,12 @@ function renderDeckRows() {
       const tr = document.createElement("tr");
       const urlCell = cls => `<td><div class="d-url-cell"><input type="text" class="${cls}" placeholder="https://..."><img class="d-thumb" alt=""></div></td>`;
       tr.innerHTML = `<td><input type="number" min="1" max="60" class="d-n"></td>
-        <td><div class="d-name-cell"><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）">${key === "main" ? `<button class="d-d2" title="D2フィールド（バトルゾーンで横向きに置く）">D2</button>` : ""}</div></td>
+        <td><div class="d-name-cell"><input type="text" maxlength="40" class="d-name" placeholder="（なくてもOK）">${key === "main" ? `<button class="d-d2" title="横向き（バトルゾーンで横向きに置く）">横向き</button>` : ""}</div></td>
         ${urlCell("d-img")}${key === "hyper" || key === "kindan" ? urlCell("d-img2") : ""}
         <td><button class="d-del" title="この行を消す">×</button></td>`;
       const n = tr.querySelector(".d-n"), name = tr.querySelector(".d-name");
       n.value = r.n; name.value = r.name;
-      // D2フィールドの印：ふだんは隠れていて、行にマウスを乗せる・入力中・印が付いているときだけ出る
+      // 横向きの印：ふだんは隠れていて、行にマウスを乗せる・入力中・印が付いているときだけ出る
       const d2 = tr.querySelector(".d-d2");
       if (d2) { d2.classList.toggle("on", !!r.d2); d2.onclick = () => { r.d2 = !r.d2; d2.classList.toggle("on", r.d2); }; }
       n.oninput = () => { r.n = clamp(parseInt(n.value) || 0, 0, 60); updateCount(); };
